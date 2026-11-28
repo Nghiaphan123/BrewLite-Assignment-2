@@ -151,7 +151,7 @@ Nếu không kịp chạy test trực tiếp, chụp sẵn kết quả chạy xa
 
 | Hạng mục       | Chỉ cho thầy                                                                                                 |
 | -------------- | ------------------------------------------------------------------------------------------------------------ |
-| Mã nguồn (Git) | https://github.com/Nghiaphan123/BrewLite_Cof : nhánh `main`, các Pull Request, lịch sử commit                 |
+| Mã nguồn (Git) | https://github.com/Nghiaphan123/BrewLite-Assignment-2 : nhánh `main`, các Pull Request, lịch sử commit                 |
 | docker-compose | `docker compose ps`: 3 dịch vụ `db`, `api`, `web` đang chạy, `db` và `api` báo `healthy`                    |
 | README         | Mục "Quick start with Docker Compose", tài khoản demo, cách chạy test                                        |
 | Tài liệu       | `docs/`: backlog, wireframe, sơ đồ, ADR, API contract, kế hoạch Sprint, checklist đề bài, retro 3 sprint     |

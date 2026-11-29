@@ -9,7 +9,7 @@
 
 Assignment 2 Task 3.2 requires a deployment diagram of the platform the team will actually use. A generic cloud drawing does not pass. The README had already named Render as a proposal, but it pointed at `docs/architecture/adr/004-hosting-platform.md`, which does not exist. ADR 0004 is the payment decision, not hosting.
 
-ADR 0001 reserves number 0006 for UI state and auth-token storage. That file is not written yet. This hosting decision is therefore 0007, not 0006.
+ADR 0001 reserves number 0006 for UI state and auth-token storage; that decision is recorded in [ADR 0006](0006-ui-state-and-auth-token-storage.md). This hosting decision is therefore 0007, not 0006.
 
 The running shape of the system constrains the host:
 

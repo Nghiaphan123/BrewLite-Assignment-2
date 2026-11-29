@@ -22,7 +22,7 @@ Tài liệu này ghi lại các quyết định UI định hình mọi màn hìn
 | Ngôn ngữ          | TypeScript, strict                                                                     | Khớp với `tsconfig.json` của scaffold; không `any` trong code tính năng mà không có bình luận `// why:`.   | —                                |
 | Styling           | TailwindCSS                                                                            | PDF bài tập §6; đã có trong scaffold.                                                                      | —                                |
 | Mô hình component | React Server Components theo mặc định; `"use client"` chỉ khi state hoặc event yêu cầu | Giữ bundle nhỏ; giỏ hàng và xác thực là những khu vực nặng client.                                         | —                                |
-| State (giỏ hàng)  | Zustand                                                                                | PDF §6 gợi ý Zustand; nhỏ hơn Redux, không có cây provider.                                                | ADR 0006 (sẽ tạo với Nhiệm vụ 5) |
+| State (giỏ hàng)  | Zustand                                                                                | PDF §6 gợi ý Zustand; nhỏ hơn Redux, không có cây provider.                                                | [ADR 0006](../architecture/adr/0006-ui-state-and-auth-token-storage.md) |
 | Lấy dữ liệu       | `fetch` gốc từ Server Components cho đọc; `fetch` client cho ghi                       | Next 16 hỗ trợ cả hai; không có phụ thuộc React Query trong Giai đoạn 1. Xem lại nếu caching thành vấn đề. | —                                |
 | Form              | Validate HTML gốc + `class-validator` phía server                                      | Tránh phụ thuộc thư viện form trong Giai đoạn 1; xem lại nếu form phình to.                                | —                                |
 | Icon              | SVG nội tuyến hoặc `lucide-react` nếu nhóm đồng ý                                      | Không phải vấn đề chặn Giai đoạn 1; chọn khi cần icon đầu tiên.                                            | —                                |
@@ -128,7 +128,7 @@ Frontend tính giá hiển thị; backend tính lại giá có thẩm quyền. C
 
 ### 5.1 Cart store (Zustand)
 
-- **Tệp:** `apps/web/src/store/cart-store.ts`.
+- **Tệp:** `apps/web/src/store/cart.store.ts`.
 - **Hình dạng:**
   ```ts
   type CartSelection = { productId: string; size: "S" | "M" | "L"; toppingIds: string[] };
@@ -145,15 +145,13 @@ Frontend tính giá hiển thị; backend tính lại giá có thẩm quyền. C
   };
   ```
 - **Quy tắc nhận dạng:** hai dòng là "giống nhau" khi và chỉ khi `productId`, `size`, và *tập hợp* `toppingIds` đều khớp. Thứ tự topping không tạo dòng mới; tập hợp được sắp xếp trước khi so sánh.
-- **Lưu trữ:** chỉ trong bộ nhớ trong Giai đoạn 1 (tồn tại qua điều hướng, không qua reload). Được ghi là hạn chế đã biết trong `scenarios.md` S-CART-2.
+- **Lưu trữ hiện tại:** Zustand `persist` ghi các mục giỏ và lựa chọn khuyến mãi vào `localStorage` dưới khóa `brewlite-cart`. Hydration được trì hoãn để tránh sai khác giữa render phía máy chủ và trình duyệt. Đây là cập nhật so với ghi chú Giai đoạn 1 bên dưới; xem [ADR 0006](../architecture/adr/0006-ui-state-and-auth-token-storage.md).
 - **Không async trong store.** Store không bao giờ gọi `fetch`. Các mutation đánh API (`POST /orders`) sống trong tính năng, không phải store.
 
 ### 5.2 State xác thực
 
-- Token lưu trong `localStorage` dưới `brewlite.token`; danh tính người dùng được giải mã từ payload JWT (`email`, `sub`) mà không tin chữ ký ở phía client.
-- Một hook `useAuth()` đọc token và xuất `{ isAuthenticated, email, logout }`.
-- **Không có auth store** trong Giai đoạn 1; hook là đủ. Nếu sau này thêm refresh token, xem lại.
-- **Ghi chú bảo mật:** `localStorage` dễ bị XSS; lựa chọn thay thế (`httpOnly` cookie) yêu cầu xử lý CSRF. Giai đoạn 1 chấp nhận rủi ro vì bài tập giới hạn cổng mock và không có dữ liệu nhạy cảm ngoài đơn hàng của chính người dùng. Ghi lại trong ADR 0006 cùng với quyết định giỏ hàng.
+- **Lưu trữ hiện tại:** auth store Zustand dùng `brewlite_token` cho access token và `brewlite_user` cho hồ sơ hiển thị đã lưu; API client gửi token dưới dạng Bearer. Không có refresh-token flow. Xem [ADR 0006](../architecture/adr/0006-ui-state-and-auth-token-storage.md).
+- **Ghi chú bảo mật:** JavaScript cùng origin có thể đọc `localStorage`, nên XSS có thể làm lộ token. Hồ sơ người dùng đã lưu không đáng tin cậy để cấp quyền; API phải tiếp tục xác thực token và kiểm tra quyền sở hữu/vai trò.
 
 ## 6. Quy ước trạng thái UI
 
@@ -236,7 +234,6 @@ Hoãn lại, với nhiệm vụ sẽ quyết định chúng:
 
 | Mục                                                         | Người phụ trách | Đóng khi                                          |
 | ----------------------------------------------------------- | --------------- | ------------------------------------------------- |
-| Tạo ADR 0006 (trạng thái UI + lưu trữ token xác thực)       | Nghĩa           | Nhiệm vụ 5.0 `● Xong`                             |
 | Tạo `tests/fixtures/pricing-cases.json`                     | H.Tài           | Nhiệm vụ 4.0 hoặc Nhiệm vụ 6.0 `● Xong`           |
 | Chọn `tailwind.config.ts` vs `@theme` trong `globals.css`   | Nghĩa           | PR component đầu tiên                             |
 | Giải quyết D3 (khóa route xác nhận: id vs code)             | Nghĩa           | `api-contract.md` chốt                            |
@@ -253,7 +250,7 @@ Hoãn lại, với nhiệm vụ sẽ quyết định chúng:
 
 3. **Quy tắc "thêm một phụ thuộc yêu cầu một lý do một dòng ở đây" của §1 là cơ chế quản trị.** Không có nó, người đầu tiên muốn `react-hook-form` hoặc `framer-motion` sẽ thêm nó và không ai nhận ra. Với nó, lý do nằm trong Git và một reviewer có thể nói "cái gì hỏng nếu không có nó?" — đó là câu hỏi duy nhất quan trọng.
 
-4. **Tôi đã thêm một tham chiếu chuyển tiếp ADR 0006** (trạng thái UI + lưu trữ token xác thực) vì lựa chọn `localStorage` của §5.2 là một quyết định bảo mật, không chỉ là sở thích. Nó xứng đáng có một ADR nêu rõ sự đánh đổi XSS, và bảng mục còn mở có dòng đó. Nếu bạn không muốn tạo ADR thứ 6, hãy gộp nó vào ADR 0002 (monorepo) hoặc ADR 0005 (quy ước API) — nhưng đừng để nó không được ghi lại, vì "tại sao token lại ở trong localStorage?" sẽ được hỏi trong review.
+4. **ADR 0006 ghi lại lựa chọn lưu trữ hiện tại** và đánh đổi XSS của `localStorage`; xem §5.1–§5.2 và [ADR 0006](../architecture/adr/0006-ui-state-and-auth-token-storage.md).
 
 5. **Bảng theo từng màn hình của §9 là cầu nối đến `wireframes.md`.** Tài liệu tiếp theo sẽ nhúng năm hình wireframe và chỉ định các route và tiêu chí chấp nhận mà mỗi hình phục vụ; bảng này ghi lại *các lựa chọn* trong những màn hình đó mà hình ảnh không thể hiển thị (kích cỡ mặc định M, checkbox không phải dropdown, `−` bị vô hiệu ở 1). Tách quyết định khỏi hình ảnh giữ cho tài liệu wireframe không trở thành một bức tường văn bản và giữ cho tài liệu này không chỉ là hình ảnh.
 

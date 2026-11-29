@@ -1,79 +1,57 @@
-# BrewLite — Traceability matrix
+# BrewLite — Assignment 2 traceability matrix
 
-**Status:** Assignment 2 rewrite. Evidence is what exists in this repository today.  
-**Owner:** team  
-**Related:** [SRS](requirements/srs.md), [UC-01](requirements/use-case-uc01-place-and-pay.md), [modeling notes](diagrams/task2-modeling.md), [ADR 0007](architecture/adr/0007-hosting-platform.md)
+**Status:** Assignment 2 requirements and deliverables. Evidence links identify repository sources; they do not claim that tests or deployment have passed.
 
-Columns follow the Assignment 2 template: requirement, use case, design, code or API, test. The status column is extra so a row is not read as "done in production" when it is not.
+**Related:** [Assignment 2 context and scope](requirements/context-and-scope.md), [SRS](requirements/srs.md), [UC-01](requirements/use-case-uc01-place-and-pay.md), [Task 2 modeling](diagrams/task2-modeling.md), [architecture overview](architecture/overview.md), [ADR 0007](architecture/adr/0007-hosting-platform.md)
 
-Status words:
+The requirement IDs and task numbers below follow Assignment 2. Assignment 1 task numbers and sprint records are not used as Assignment 2 acceptance evidence. The code and test paths show where to verify an implementation; a source file alone does not prove a passing test.
 
-| Status     | Meaning                                                                       |
-| ---------- | ----------------------------------------------------------------------------- |
-| Covered    | The named code and test exist in this repo.                                   |
-| Partial    | Some of the requirement is implemented or tested. The gap is named.           |
-| Documented | The design exists. The code or the test does not.                             |
-| Refused    | The requirement is Won't. No code is expected.                                |
-| Not run    | The check needs a pipeline, a deploy, or a measurement that has not happened. |
+## 1. Functional requirements
 
-No row claims a production URL or a recorded CI run. The Playwright browser-test source and CI job exist at `tests/e2e/menu-to-confirmation.spec.ts` and `.github/workflows/ci.yml`; no browser-test run is recorded yet.
+| Requirement | Use case / design | Implementation and test sources |
+| --- | --- | --- |
+| FR-01 — View the menu | SRS; `UC-MENU`; [product-list endpoint](architecture/api-contract.md) | `apps/api/src/modules/products/products.controller.ts`; `apps/api/test/products.e2e-spec.ts` |
+| FR-02 — View a product and choose size and toppings | SRS; `UC-DETAIL`; [product-detail endpoint](architecture/api-contract.md) | `apps/api/src/modules/products/products.controller.ts`; `apps/web/src/app/products/[id]/page.tsx`; product API tests |
+| FR-03 — Maintain a cart and see its total | SRS; `UC-CART`; [cart scenarios](requirements/scenarios.md) (carry-forward reference) | `apps/api/src/modules/cart/cart.controller.ts`; `apps/api/test/cart.e2e-spec.ts` |
+| FR-04 — Register, sign in, and use JWT authentication | SRS; `UC-AUTH`; [auth endpoints](architecture/api-contract.md) | `apps/api/src/modules/auth/auth.controller.ts`; `apps/api/test/auth.e2e-spec.ts` |
+| FR-05 — Place an order from the cart | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md); [order endpoint](architecture/api-contract.md) | `apps/api/src/modules/orders/orders.controller.ts`; `apps/api/src/modules/orders/pricing.ts` |
+| FR-06 — Pay with the mock Wallet or Card | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md); [checkout sequence](diagrams/sequence-checkout.puml) | `apps/api/src/modules/payments/payments.service.ts`; `apps/api/test/payments.e2e-spec.ts` |
+| FR-07 — Show confirmation and customer order history | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md) | `apps/web/src/app/orders/[id]/confirmation/page.tsx`; `apps/api/test/orders-read.e2e-spec.ts` |
+| FR-08 — Enforce legal order-state transitions | SRS; [order-state flow](diagrams/flows/flow-order-state-v1.mmd); ADR 0004 | `apps/api/test/order-state-machine.e2e-spec.ts`; `apps/api/src/modules/orders/` |
+| FR-09 — Validate input on the client and server | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md) | API DTO validation and the relevant order/payment request tests |
+| FR-10 — Make payment retries idempotent | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md); ADR 0004 | `apps/api/src/modules/payments/payments.service.ts`; `apps/api/test/payments.e2e-spec.ts` |
+| FR-11 — Prevent concurrent orders from overselling stock | SRS; [payment flow](diagrams/flows/flow-payment-v1.mmd); ADR 0004 | `apps/api/test/orders-concurrent-stock.e2e-spec.ts` |
+| FR-12 — Apply valid promotion codes | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md); API contract | Promotions and order API modules; `apps/api/test/payments.e2e-spec.ts` |
+| FR-13 — Accrue loyalty points after successful payment | SRS; [domain model](diagrams/class-domain.puml); ADR 0004 | `apps/api/prisma/schema.prisma`; `apps/api/src/modules/payments/payments.service.ts` |
+| FR-14 — Retry a failed payment on the same order | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md); [checkout sequence](diagrams/sequence-checkout.puml) | `apps/api/src/modules/payments/payments.service.ts`; `apps/api/test/payments.e2e-spec.ts` |
 
-## 1. Functional requirements (PDF §4.1)
+## 2. Non-functional requirements
 
-| #   | Requirement                                   | Owning task               | Evidence (doc / test / commit)                                                          | Status |
-| --- | --------------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------- | ------ |
-| F1  | Menu list with image, name, price             | Task 2 (API), Task 3 (UI) | `api-contract.md` §4; `scenarios.md` S-MAIN-1; `GET /api/v1/products`                   | TBD    |
-| F2  | Product detail, choose size and toppings      | Task 4                    | `api-contract.md` §5; `scenarios.md` S-MAIN-1; `ui-decisions.md` §4.2 (pricing fixture) | TBD    |
-| F3  | Cart add/edit/remove; auto total              | Task 5                    | `scenarios.md` S-CART-1, S-CART-2; `ui-decisions.md` §5.1                               | TBD    |
-| F4  | Register / login (JWT)                        | Task 7                    | `api-contract.md` §6–§7; `scenarios.md` S-AUTH-1..3                                     | TBD    |
-| F5  | Create order and pay cashless                 | Task 6, Task 8            | `api-contract.md` §8–§9; `scenarios.md` S-MAIN-1, S-PAY-1..6                            | TBD    |
-| F6  | Confirmation (code, status) and order history | Task 9                    | `api-contract.md` §10–§11; `scenarios.md` S-ORD-4; `wireframes.md` §8, §11              | TBD    |
+| Requirement | Assignment 2 design / acceptance source | Evidence and remaining verification |
+| --- | --- | --- |
+| NFR-01 — Menu and order response time under 500 ms | SRS; [context and scope](requirements/context-and-scope.md) | Re-measure against the Assignment 2 implementation using `apps/api/scripts/measure-response-time.mjs`. The archived Assignment 1 measurement is historical only and does not establish this criterion for Assignment 2. |
+| NFR-02 — Protect credentials, orders, and secrets | SRS; [architecture overview](architecture/overview.md) §5 | Auth implementation and `apps/api/test/auth.e2e-spec.ts`; verify deployment and CI secret handling separately. |
+| NFR-03 — Usable mobile-first customer UI | SRS; [wireframes](design/wireframes.md) (carry-forward reference) | `apps/web` screens and `tests/e2e/menu-to-confirmation.spec.ts`; a recorded responsive/browser run is still required. |
+| NFR-04 — Provide an installable PWA shell | SRS; [architecture overview](architecture/overview.md) §2 | `apps/web/src/app/manifest.ts`; `apps/web/public/sw.js`. |
+| NFR-05 — Run, check, and deploy the stack | SRS; [architecture overview](architecture/overview.md) §§5–6; [deployment diagram](diagrams/deployment-production.puml) | `docker-compose.yml`, `apps/api/src/health/health.controller.ts`, `.github/workflows/ci.yml`. CI run, production deployment, health check, and public URL evidence remain open. |
+| NFR-06 — Keep money and prices consistent | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md); [domain model](diagrams/class-domain.puml) | `apps/api/src/modules/orders/pricing.ts`; order and payment implementation. |
+| NFR-07 — Log failures without leaking secrets | SRS; [architecture overview](architecture/overview.md) §5 | API logging implementation; verify against the SRS acceptance criteria and recorded runtime logs. |
+| NFR-08 — Keep diagrams consistent with the SRS | SRS; Task 2 activity, sequence, and class diagrams | [Task 2 modeling index](diagrams/task2-modeling.md) and its linked diagrams. |
 
-## 2. Non-functional requirements (PDF §4.2)
+## 3. Assignment 2 task deliverables
 
-| #   | Requirement                            | Owning task                           | Evidence                                                                                                                                                                                                                         | Status |
-| --- | -------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| N1  | API response < 500 ms on sample data   | Task 2 (products), Task 9 (NFR check) | [`testing/nfr-response-time.md`](testing/nfr-response-time.md) (15/11/2026): p95 of `GET /products`, `GET /products/:id`, `POST /auth/login`, `GET /orders/me` all < 500 ms; script `apps/api/scripts/measure-response-time.mjs` | Done   |
-| N2  | Password hashed, JWT, input validation | Task 7, Task 6                        | `api-contract.md` §6–§8; `config.md` §4; tests                                                                                                                                                                                   | TBD    |
-| N3  | Works on web browsers                  | Task 3–Task 9                         | `ui-decisions.md` §3; e2e (Phase 2+)                                                                                                                                                                                             | TBD    |
+| Assignment 2 task | Primary documents / evidence |
+| --- | --- |
+| Task 1 — Requirements | [Context and scope](requirements/context-and-scope.md), [SRS](requirements/srs.md), [UC-01](requirements/use-case-uc01-place-and-pay.md), system and checkout use-case diagrams |
+| Task 2 — Modeling | [Activity](diagrams/activity-order-flow.puml), [checkout sequence](diagrams/sequence-checkout.puml), and [domain class](diagrams/class-domain.puml) diagrams |
+| Task 3 — Architecture and deployment design | [Architecture overview](architecture/overview.md), [ADR 0007](architecture/adr/0007-hosting-platform.md), [production deployment diagram](diagrams/deployment-production.puml) |
+| Task 4 — Implementation and CI | Application under `apps/`, Docker Compose, and [CI evidence record](delivery/ci-evidence.md). Workflow files exist; recorded CI results remain open. |
+| Task 5 — Verification, deployment, and handover | API and browser test sources, [deployment guide](deployment.md), [release notes](delivery/release-notes.md), [Sprint Review](delivery/sprint-review.md), and [Sprint Retrospective](delivery/sprint-retrospective.md). Production and review evidence remain open. |
 
-## 3. Backlog tasks (PDF §8) — one row per scored task
+## 4. Carried-forward Assignment 1 references
 
-| Task    | Acceptance criteria     | Owning spreadsheet rows          | Evidence                                             | Status |
-| ------- | ----------------------- | -------------------------------- | ---------------------------------------------------- | ------ |
-| Task 1  | `product-backlog.md` §4 | 10.0–12.0                        | `setup.md`, `config.md`, `README.md`                 | TBD    |
-| Task 2  | §5                      | 14.0–15.0, 19.0                  | `api-contract.md` §4–§5; unit tests                  | TBD    |
-| Task 3  | §6                      | 16.0, 18.0                       | `wireframes.md` §4; e2e                              | TBD    |
-| Task 4  | §7                      | 13.0, 17.0                       | `wireframes.md` §5; pricing fixture test             | TBD    |
-| Task 5  | §8                      | 23.0, 29.0                       | `wireframes.md` §6; cart tests                       | TBD    |
-| Task 6  | §9                      | 22.0, 25.0, 28.0                 | `api-contract.md` §8; order tests                    | TBD    |
-| Task 7  | §10                     | 24.0, 26.0, 27.0, 30.0, 31.0     | `api-contract.md` §6–§7; auth tests                  | TBD    |
-| Task 8  | §11                     | 35.0–37.0, 41.0                  | `api-contract.md` §9; payment tests                  | TBD    |
-| Task 9  | §12                     | 38.0–40.0, 42.0, 57.0, 59.0–61.0 | `api-contract.md` §10–§11; `deployment.md` (Phase 6) | TBD    |
-| Task 10 | §13 (10a–10d)           | 44.0–55.0                        | ADR 0004; `scenarios.md` S-ORD-5, S-PAY-5, S-ORD-6   | TBD    |
+The [product backlog](requirements/product-backlog.md), [scenarios](requirements/scenarios.md), [wireframes](design/wireframes.md), [UI decisions](design/ui-decisions.md), [API contract](architecture/api-contract.md), and ADRs 0001–0006 contain Assignment 1 history or numbering. They remain useful context for the same BrewLite product and implementation, but they are not substitutes for Assignment 2's SRS, task deliverables, or verification evidence. Where scope differs, the Assignment 2 [context and scope](requirements/context-and-scope.md) and [SRS](requirements/srs.md) take precedence.
 
-## 4. Graded tests (PDF §9) — the three the grader checks
+## 5. Updating evidence
 
-| Test                                         | Requirement | Scenario                        | Evidence                               | Status |
-| -------------------------------------------- | ----------- | ------------------------------- | -------------------------------------- | ------ |
-| (a) Invalid state transition rejected        | Task 10a    | `scenarios.md` S-ORD-5          | unit test; `assertTransition`          | TBD    |
-| (b) Same `Idempotency-Key` twice → one order | Task 10b    | `scenarios.md` S-PAY-5, S-PAY-6 | integration test; `api-contract.md` §9 | TBD    |
-| (c) Concurrent orders do not oversell        | Task 10c    | `scenarios.md` S-ORD-6          | integration test; ADR 0004 D1          | TBD    |
-
-## 5. Definition of Done (PDF §10) — per task, not per row
-
-DoD is verified per task via the spreadsheet's evidence note (`working-agreement.md` §4), not via a matrix row. The matrix's §3 rows cite the evidence note; the DoD checklist itself lives in `working-agreement.md` §5.
-
-## 6. Entities (PDF §12.2)
-
-| Entity      | Owning task | Evidence                                                              | Status |
-| ----------- | ----------- | --------------------------------------------------------------------- | ------ |
-| `Product`   | Task 2      | `prisma/schema.prisma`; ADR 0003                                      | TBD    |
-| `User`      | Task 7      | `prisma/schema.prisma`; ADR 0003 open Q (loyalty column)              | TBD    |
-| `Order`     | Task 6      | `prisma/schema.prisma`; ADR 0004                                      | TBD    |
-| `OrderItem` | Task 6      | `prisma/schema.prisma`                                                | TBD    |
-| `Payment`   | Task 8      | `prisma/schema.prisma`; ADR 0004 D4 (`idempotencyKey`, `requestHash`) | TBD    |
-
-## 4. How to update a row
-
-Change the status in the same pull request as the code or the test. Do not mark NFR-05 Covered until `GET /api/v1/health` responds, a pull request has run the pipeline, and the README contains a URL that answers. Do not invent that URL in this file.
+Update this matrix with the code or documentation change it traces. Record test results, CI runs, deployment URLs, and review outcomes only after they have actually occurred. In particular, do not treat the archived Assignment 1 response-time report as an Assignment 2 performance result.

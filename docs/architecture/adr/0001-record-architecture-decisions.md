@@ -38,7 +38,7 @@ The following decisions are already identified as needing ADRs, and their number
 | 0003 | Database: PostgreSQL + Prisma                           | Proposed → Accepted when Task 1.0 ERD closes |
 | 0004 | Payment mock, order state machine, idempotency          | Proposed → Accepted when Task 8/10 close     |
 | 0005 | API contract conventions (envelope, errors, versioning) | Proposed → Accepted when Task 7.0 closes     |
-| 0006 | UI state and auth token storage                         | Proposed → Accepted when Task 5.0 closes     |
+| 0006 | UI state and auth token storage                         | Accepted (current implementation; see `0006-ui-state-and-auth-token-storage.md`) |
 | 0007 | Hosting platform: Render, GHCR, private Postgres        | Accepted. See `0007-hosting-platform.md`.    |
 
 ## Consequences
@@ -110,7 +110,6 @@ List, each with an owner and a closing condition. If any exist, status is `Propo
 | Question                                                                                  | Owner | Closes when                |
 | ----------------------------------------------------------------------------------------- | ----- | -------------------------- |
 | Confirm the reserved ADR numbers 0002–0006 match `config.md` §7 and `scenarios.md` §13    | H.Tài | This ADR is `Accepted`     |
-| Decide whether `0006` (UI state and auth token storage) is separate or folded into `0005` | Nghĩa | Task 5.0 closes            |
 | Agree on the SM spot-check cadence for stale ADRs                                         | H.Tài | First Sprint Retrospective |
 
 ## References
@@ -137,4 +136,4 @@ List, each with an owner and a closing condition. If any exist, status is `Propo
 
 6. **One structural choice to confirm:** ADRs use `- **Status:**` bullet metadata (not a YAML front matter block). If your team prefers front matter for tooling (e.g. a static-site generator later), switch now — changing 6 ADRs' format later is annoying. I chose bullets because they render in plain Markdown viewers, GitHub, and VS Code preview without a parser, which matters for a repo that will be handed to a grader.
 
-7. **Forward reference to watch:** this ADR's open-questions table says "decide whether 0006 is separate or folded into 0005." That's a real fork. If you fold it, `ui-decisions.md` §11's "Create ADR 0006" row and `config.md` §7's open items need updating in the same PR. If you keep it separate (my recommendation — auth token storage is a security decision, API conventions is a compatibility decision; different audiences), leave the reservation as-is.
+7. **ADR 0006 remains separate from ADR 0005:** auth-token storage is a client security decision; API conventions are a compatibility decision. The current implementation is recorded in `0006-ui-state-and-auth-token-storage.md`.

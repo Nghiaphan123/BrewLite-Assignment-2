@@ -4,7 +4,7 @@
 **Owner:** team  
 **Related:** [SRS](srs.md), [UC-01](use-case-uc01-place-and-pay.md), [scenarios](scenarios.md), [product backlog](product-backlog.md), [API contract](../architecture/api-contract.md), [ADR 0004](../architecture/adr/0004-payment-mock-and-order-lifecycle.md)
 
-This file is the Assignment 2 context-and-scope deliverable. It states the business problem, who cares, what the MVP includes, what it refuses, and the assumptions and constraints a reader needs before the SRS. It does not replace `product-backlog.md`. Where Assignment 2 widens Assignment 1, this file wins for grading.
+This file is the Assignment 2 context-and-scope deliverable. It states the business problem, who cares, what the MVP includes, what it refuses, and the assumptions and constraints a reader needs before the SRS. The linked product backlog and scenarios retain Assignment 1 task numbering as shared-product context; they are not substitutes for Assignment 2 requirements or task evidence. Where scope differs, this file and the Assignment 2 SRS take precedence.
 
 ## 1. Business problem
 

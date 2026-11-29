@@ -2,7 +2,7 @@
 
 **Trạng thái:** Sản phẩm bàn giao Giai đoạn 1
 **Người phụ trách:** H.Tài (Nhiệm vụ 7.0)
-**Liên quan:** [ADR 0005 (quy ước)](adr/0005-api-contract-conventions.md), [ADR 0004 (thanh toán/vòng đời)](adr/0004-payment-mock-and-order-lifecycle.md), [ADR 0003 (cơ sở dữ liệu)](adr/0003-database-postgres-prisma.md), [Scenarios](../requirements/scenarios.md), [Product Backlog](../requirements/product-backlog.md), [Cấu hình](../config.md), [Quyết định UI](../design/ui-decisions.md), [Wireframes](../design/wireframes.md)
+**Liên quan:** [ADR 0005 (quy ước)](adr/0005-api-contract-conventions.md), [ADR 0006 (lưu trữ auth)](adr/0006-ui-state-and-auth-token-storage.md), [ADR 0004 (thanh toán/vòng đời)](adr/0004-payment-mock-and-order-lifecycle.md), [ADR 0003 (cơ sở dữ liệu)](adr/0003-database-postgres-prisma.md), [Scenarios](../requirements/scenarios.md), [Product Backlog](../requirements/product-backlog.md), [Cấu hình](../config.md), [Quyết định UI](../design/ui-decisions.md), [Wireframes](../design/wireframes.md)
 
 Tài liệu này quy định mọi endpoint HTTP trong MVP của BrewLite. Nó là hợp đồng giữa `apps/api` và `apps/web`: API triển khai nó, web client tiêu thụ nó, và các test e2e trong `scenarios.md` §12 khẳng định nó. Các endpoint không được liệt kê ở đây không thuộc MVP.
 
@@ -550,7 +550,7 @@ Nếu bất kỳ cái nào được thêm, nó tuân theo quy ước ADR 0005 v�
 
 - **Client:** `apps/web/src/lib/api.ts` có một `request<T>(path, init)` đặt URL cơ sở, đính kèm JWT khi có, đặt `Content-Type`, đính kèm `Idempotency-Key` cho thanh toán, và ánh xạ phong bì lỗi C3 thành một `ApiError` có kiểu. Mọi tính năng gọi hàm này; không tính năng nào gọi `fetch` trực tiếp.
 - **Xử lý thanh toán:** vì thất bại là `200 + status` (ADR 0004 D2), trình xử lý thanh toán kiểm tra `body.status === "PAID"` và không phải `res.ok`. Đây là nơi duy nhất mà phản xạ "kiểm tra `res.ok`" là sai.
-- **Lưu trữ token:** `localStorage` dưới `brewlite.token` (`ui-decisions.md` §5.2). Client xóa nó khi `401` `code: "AUTH_EXPIRED"` và chuyển hướng đến `/auth/login`.
+- **Lưu trữ token:** `localStorage` dưới `brewlite_token` (xem [ADR 0006](adr/0006-ui-state-and-auth-token-storage.md) và [UI decisions](../design/ui-decisions.md) §5.2). API client đính kèm token dưới dạng Bearer và xóa auth state khi nhận `ACCOUNT_BLOCKED`; client hiện không tự động refresh token.
 - **URL cơ sở:** `NEXT_PUBLIC_API_URL` bao gồm `/api/v1` (`config.md` §2.2). Không nối `/api/v1` trong `api.ts`; biến env sở hữu nó.
 
 ## 15. Mục còn mở

@@ -2,7 +2,7 @@
 
 BrewLite is a mobile-first web app for ordering coffee at a counter. A customer browses the menu, chooses size and toppings, builds a cart, signs in, pays through a simulated Wallet or Card gateway, and sees the confirmation and order history. This Assignment 2 repository adds system modeling, architecture and delivery documentation, CI and browser end-to-end tests to the BrewLite project.
 
-> **Status:** Sprint 3 (handover). All 10 backlog tasks are implemented: menu, product options, cart, orders, JWT auth, mock payment, confirmation and history, Docker Compose, and the order state machine with idempotent payments and stock control. The demo walkthrough is in [docs/demo-script.md](docs/demo-script.md).
+> **Assignment 2 status:** The implementation includes the customer ordering flow, Docker Compose stack, and order/payment business rules. Assignment 2 has five sequential tasks delivered over two sprints; this is distinct from Assignment 1's ten-task, three-sprint backlog. Assignment 1-only documentation, including planning, demo, testing, and performance records, is retained under [archive/docs](archive/docs/). Shared product and architecture references from Assignment 1 are identified as carry-forward context, not as Assignment 2 evidence. CI, production deployment, and handover evidence are tracked in [docs/delivery](docs/delivery/) and [the Assignment 2 document batches](docs/plans/assignment2-document-batches.md).
 
 ## Features
 
@@ -36,7 +36,7 @@ BrewLite-Assignment-2/
 |-- apps/
 |   |-- api/                 # NestJS API, Prisma schema/migrations/seed, tests, port 3001
 |   `-- web/                 # Next.js App Router, tests, port 3000
-|-- docs/                    # requirements, design, diagrams, architecture, testing, demo
+|-- docs/                    # Assignment 2 requirements, design, diagrams, architecture, testing, delivery
 |-- .github/                 # PR template
 |-- docker-compose.yml       # db + api + web
 |-- .env.example
@@ -106,7 +106,7 @@ npm install
 npm run dev              # http://localhost:3000
 ```
 
-There is no root `package.json`; install and run scripts inside each app. Step-by-step onboarding: [docs/setup.md](docs/setup.md).
+There is no root `package.json`; install and run scripts inside each app. The local run instructions are in this README and [docs/deployment.md](docs/deployment.md).
 
 After every `git pull`, run `npm run db:deploy` and `npm run db:generate` in `apps/api` before starting the API: a pull can bring a new migration, and the API fails at login if the database misses a column the code reads.
 
@@ -142,7 +142,9 @@ npm run build
 
 The e2e tests use a separate database (`brewlite_test`, created automatically), so demo data is not touched.
 
-### Graded business-rule tests (Task 10)
+### Order business-rule test sources
+
+These tests exercise Assignment 2 requirements FR-08, FR-10, and FR-11. Their presence does not mean they have passed in CI.
 
 | Rule                                                     | Test file                                                                                                  |
 | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
@@ -158,14 +160,14 @@ The order lifecycle follows the assignment diagram (§9.1): `PENDING → PAID �
 
 | Topic                   | Document                                                                                                                                                                                                                                    |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Demo and handover       | [Demo script](docs/demo-script.md), Sprint Retrospectives: [Sprint 1](docs/plans/retro-sprint-1.md), [Sprint 2](docs/plans/retro-sprint-2.md), [Sprint 3](docs/plans/retro-sprint-3.md), [assignment checklist](docs/brewlite-checklist.md) |
-| Requirements            | [Product backlog](docs/requirements/product-backlog.md), [scenarios](docs/requirements/scenarios.md)                                                                                                                                        |
-| Design                  | [Wireframes](docs/design/wireframes.md), [UI decisions](docs/design/ui-decisions.md)                                                                                                                                                        |
-| Diagrams                | [docs/diagrams/](docs/diagrams/), [Sprint plan](docs/diagrams/sprint-plan.md)                                                                                                                                                               |
-| Architecture            | [Architecture](docs/architecture/architecture.md), [API contract](docs/architecture/api-contract.md), [ADRs](docs/architecture/adr/)                                                                                                        |
-| Setup and configuration | [Setup](docs/setup.md), [configuration](docs/config.md), [local deployment](docs/deployment.md)                                                                                                                                             |
-| Testing                 | [Test strategy](docs/testing/test-strategy.md), [traceability matrix](docs/traceability-matrix.md)                                                                                                                                          |
-| Team process            | [Working agreement](docs/working-agreement.md), [kickoff note](docs/plans/kickoff-2026-10-22.md)                                                                                                                                            |
+| Assignment 2 handover   | [Sprint review](docs/delivery/sprint-review.md), [Sprint retrospective](docs/delivery/sprint-retrospective.md), [release notes](docs/delivery/release-notes.md), [CI evidence](docs/delivery/ci-evidence.md) |
+| Assignment 2 requirements | [Context and scope](docs/requirements/context-and-scope.md), [SRS](docs/requirements/srs.md), [UC-01](docs/requirements/use-case-uc01-place-and-pay.md)                                                                                       |
+| Carry-forward context   | [Assignment 1 product backlog](docs/requirements/product-backlog.md), [scenarios](docs/requirements/scenarios.md), [wireframes](docs/design/wireframes.md), [UI decisions](docs/design/ui-decisions.md), [API contract](docs/architecture/api-contract.md) |
+| Diagrams                | [docs/diagrams/](docs/diagrams/), [modeling notes](docs/diagrams/task2-modeling.md)                                                                                                                                                         |
+| Architecture            | [Assignment 2 overview](docs/architecture/overview.md), [ADRs](docs/architecture/adr/) (0001–0006 carry-forward; 0007 is Assignment 2)                                                                                                       |
+| Setup and deployment    | [Local deployment](docs/deployment.md), [repository instructions](CONTRIBUTING.md)                                                                                                                                                         |
+| Testing and traceability| [Traceability matrix](docs/traceability-matrix.md); the prior Assignment 1 test strategy and response-time measurement are in [archive/docs/testing](archive/docs/testing/) |
+| Assignment 2 workflow   | [Document batches](docs/plans/assignment2-document-batches.md)                                                                                                                                                                              |
 
 ## Working rules
 

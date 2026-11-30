@@ -18,6 +18,11 @@ export interface Product {
   stock?: number;
   /** Chỉ có ở GET /products/:id. */
   toppings?: Topping[];
+  /**
+   * Công thức kèm tồn kho nguyên liệu hiện tại (GET /products, /products/:id, /cart).
+   * Web dùng để giả lập trừ nguyên liệu cho cả giỏ (features/product/ingredients.ts).
+   */
+  recipe?: RecipeLine[];
 }
 
 /** Đơn vị đếm nguyên liệu: gam, mililit hoặc cái. Tồn kho và công thức là số nguyên theo đơn vị này. */

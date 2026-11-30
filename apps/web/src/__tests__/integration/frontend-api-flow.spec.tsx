@@ -312,11 +312,16 @@ describe('Integration Test: Frontend <-> Backend API', () => {
 
   it('mã giảm giá không hợp lệ: báo lỗi tiếng Việt và không áp dụng', async () => {
     useCartStore.getState().addItem({ id: 'p1', name: 'Latte', price: 45000, imageUrl: '' }, 'S', [], 1);
-    vi.spyOn(global, 'fetch').mockResolvedValueOnce({
-      ok: false,
-      status: 404,
-      json: async () => ({ message: 'Promotion X not found', code: 'PROMO_NOT_FOUND' }),
-    } as Response);
+    // Trang giỏ cũng gọi GET /products để lấy tồn kho mới; chỉ lệnh gọi mã giảm giá trả 404.
+    vi.spyOn(global, 'fetch').mockImplementation(async (input) =>
+      String(input).includes('/promotions/validate')
+        ? ({
+            ok: false,
+            status: 404,
+            json: async () => ({ message: 'Promotion X not found', code: 'PROMO_NOT_FOUND' }),
+          } as Response)
+        : ({ ok: true, json: async () => ({ items: [], total: 0 }) } as Response),
+    );
 
     render(<CartPage />);
     fireEvent.change(screen.getByTestId('promo-input'), { target: { value: 'sai' } });
@@ -328,17 +333,23 @@ describe('Integration Test: Frontend <-> Backend API', () => {
 
   it('mã giảm giá hợp lệ: chuẩn hóa chữ hoa và trừ vào tổng tiền', async () => {
     useCartStore.getState().addItem({ id: 'p1', name: 'Latte', price: 100000, imageUrl: '' }, 'S', [], 1);
-    const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ code: 'BREW10', type: 'PERCENT', value: 10, minOrderTotal: 0, discountAmount: 10000 }),
-    } as Response);
+    // Trang giỏ cũng gọi GET /products để lấy tồn kho mới; chỉ kiểm tra lệnh gọi mã giảm giá.
+    const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(async (input) =>
+      String(input).includes('/promotions/validate')
+        ? ({
+            ok: true,
+            json: async () => ({ code: 'BREW10', type: 'PERCENT', value: 10, minOrderTotal: 0, discountAmount: 10000 }),
+          } as Response)
+        : ({ ok: true, json: async () => ({ items: [], total: 0 }) } as Response),
+    );
 
     render(<CartPage />);
     fireEvent.change(screen.getByTestId('promo-input'), { target: { value: ' brew10 ' } });
     fireEvent.click(screen.getByTestId('apply-promo-btn'));
 
     await waitFor(() => expect(useCartStore.getState().promoCode).toBe('BREW10'));
-    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toEqual({ code: 'BREW10', subtotal: 100000 });
+    const promoCall = fetchSpy.mock.calls.find(([url]) => String(url).includes('/promotions/validate'));
+    expect(JSON.parse(String(promoCall?.[1]?.body))).toEqual({ code: 'BREW10', subtotal: 100000 });
     expect(screen.getByTestId('cart-total')).toHaveTextContent('90.000');
   });
 

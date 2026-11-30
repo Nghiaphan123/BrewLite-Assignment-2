@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { calculateUnitPrice } from "@/features/product/pricing";
-import { useCartStore } from "@/store/cart.store";
-import { isOutOfStock, remainingForCart } from "@/features/product/stock";
+import { buildCartItemId, useCartStore } from "@/store/cart.store";
+import { isOutOfStock } from "@/features/product/stock";
+import { remainingToAdd } from "@/features/product/ingredients";
 import type { Product, SizeOption } from "@/types";
 
 export type MenuProduct = Product & {
@@ -61,7 +62,8 @@ export function ProductCard({ product }: ProductCardProps) {
   const unitPrice = calculateUnitPrice(product.price, size, []);
   // Mục 5: món hết hàng (hoặc giỏ đã có đủ số ly còn lại) thì không cho thêm nhanh.
   const outOfStock = isOutOfStock(product);
-  const canAdd = remainingForCart(product, cartItems) > 0;
+  // Giả lập trừ nguyên liệu cho cả giỏ theo size đang chọn (ly M, L dùng nhiều nguyên liệu hơn).
+  const canAdd = remainingToAdd(product, size, [], cartItems, buildCartItemId(product.id, size, [])).max > 0;
 
   // Thêm vào giỏ: sang trang chi tiết để chọn topping (giữ size đã chọn); thêm xong trang đó quay lại menu.
   function chooseToppings() {

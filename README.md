@@ -159,6 +159,8 @@ These tests exercise Assignment 2 requirements FR-08, FR-10, and FR-11. Their pr
 
 Run one file, for example: `npx vitest run --config ./vitest.config.e2e.ts test/payments.e2e-spec.ts` (inside `apps/api`).
 
+Race condition for the last cup: how the conditional `UPDATE … WHERE stock >= needed` lets only one buyer win, and a live demo (`npm run demo:race` in `apps/api`, for example `BUYERS=10`): [docs/testing/race-condition-demo.md](docs/testing/race-condition-demo.md).
+
 The order lifecycle follows the assignment diagram (§9.1): `PENDING → PAID → PREPARING → READY → COMPLETED`, with `PENDING → PAYMENT_FAILED → PENDING` for a retry and `CANCELLED` from `PENDING`, `PAYMENT_FAILED` or `PAID`. Details: [ADR 0004](docs/architecture/adr/0004-payment-mock-and-order-lifecycle.md).
 
 ## Documentation

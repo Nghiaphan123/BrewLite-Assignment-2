@@ -184,7 +184,8 @@ Promotion .. PromotionType
 note bottom of LoyaltyTransaction
   Table loyalty_transactions from the init migration.
   One EARN row is written when an order becomes PAID and points > 0.
-  Spending points is out of scope. REVERSAL is reserved.
+  One REVERSAL row (negative points) when a PAID order is cancelled.
+  Spending points is out of scope.
 end note
 
 note bottom of Product

@@ -28,6 +28,6 @@ These notes say how to read the three Task 2 diagrams. The PlantUML file is the 
 
 The class diagram includes every class the PDF names: `User`, `Product`, `Order`, `OrderItem`, `Payment`, `Promotion`, and `LoyaltyTransaction`. It also includes `Topping` and `OrderItemTopping`, because those tables exist and an order line is not complete without them, and the ingredient inventory: `Ingredient`, `RecipeItem` (a drink's recipe), `IngredientReceipt` (goods receipts) and `OrderIngredient` (what a paid order took, given back on cancel).
 
-`LoyaltyTransaction` matches `loyalty_transactions` in the init migration and `schema.prisma`. A paid order with points above zero writes one `EARN` row in the same transaction as the balance update. `REVERSAL` is reserved and is not used by the MVP.
+`LoyaltyTransaction` matches `loyalty_transactions` in the init migration and `schema.prisma`. A paid order with points above zero writes one `EARN` row in the same transaction as the balance update. When a `PAID` order is cancelled (by the customer before preparation, or by staff), one `REVERSAL` row with negative points is written in the same transaction as the refund, so the history always matches the balance.
 
 Enums match `schema.prisma`: `OrderStatus`, `Size`, `PaymentMethod`, `PaymentStatus`, `PromotionType`.

@@ -28,6 +28,7 @@ rectangle "BrewLite" {
   usecase "UC-AUTH\nĐăng ký / đăng nhập" as Auth
   usecase "UC-01\nĐặt và thanh toán đơn" as PayOrder
   usecase "UC-TRACK\nXác nhận, trạng thái\nvà lịch sử" as Track
+  usecase "UC-CANCEL\nHủy đơn và\nhoàn tiền" as Cancel
 }
 
 Customer --> Menu
@@ -36,12 +37,14 @@ Customer --> Cart
 Customer --> Auth
 Customer --> PayOrder
 Customer --> Track
+Customer --> Cancel
 Payment --> PayOrder
 
 PayOrder ..> Auth : <<include>>
 PayOrder ..> Cart : <<include>>
 Detail ..> Menu : <<extend>>
 Track ..> PayOrder : <<extend>>
+Cancel ..> Track : <<extend>>
 
 note bottom of Payment
   Nhân viên quầy, quản lý cửa hàng,

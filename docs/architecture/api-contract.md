@@ -33,6 +33,7 @@ Các endpoint trong bài tập (PDF §12.1): `GET /products`, `GET /products/:id
 | `POST`        | `/payments`                                                                           | **JWT**   | `200 PaymentResult` / `400` / `401` / `409`    | §9         |
 | `GET`         | `/orders/me`                                                                          | **JWT**   | `200 { items, total }` / `401`                 | §10        |
 | `GET`         | `/orders/:code`                                                                       | **JWT**   | `200 Order` / `404`                            | §11        |
+| `POST`        | `/orders/:code/cancel`                                                                | **JWT**   | `200 Order` / `401` / `404` / `409`            | §11.4      |
 | `GET`         | `/cart`                                                                               | **JWT**   | `200 Cart` / `401`                             | §11.1      |
 | `PUT`         | `/cart`                                                                               | **JWT**   | `200 Cart` / `400` / `401` / `404`             | §11.1      |
 | `GET`/`PUT`/`POST`/`PATCH` | `/admin/products` (công thức), `/admin/ingredients` (nguyên liệu, nhập hàng, kiểm kê), `/admin/toppings` (stock) | **Admin** | `200` / `201` / `400` / `403` / `404` / `409` | §11.2      |
@@ -432,12 +433,14 @@ Mật khẩu hiện tại phải được xác minh trước khi lưu một hash
     "paidAt": "2026-10-22T14:31:00.000Z",
     "loyaltyPointsEarned": 95
   },
+  "refund": null,
   "createdAt": "2026-10-22T14:30:00.000Z"
 }
 ```
 
 **Quy tắc:**
-- `payment` là `null` nếu đơn hàng chưa từng có thanh toán thành công (ví dụ `PENDING` hoặc tất cả lần thử `PAYMENT_FAILED`). Màn hình xác nhận (`wireframes.md` §8) render huy hiệu trạng thái tương ứng.
+- `payment` là `null` nếu đơn hàng chưa từng có thanh toán thành công (ví dụ `PENDING` hoặc tất cả lần thử `PAYMENT_FAILED`), hoặc khoản thanh toán đã được hoàn. Màn hình xác nhận (`wireframes.md` §8) render huy hiệu trạng thái tương ứng.
+- `refund` là `{ method, amount, refundedAt }` khi đơn đã thanh toán rồi bị hủy (§11.4), ngược lại là `null`. `GET /orders/me` (§10) cũng trả `refund` cho mỗi đơn.
 - Mã đơn hàng là khóa URL; `id` được bao gồm để liên kết nội bộ nhưng không được dùng trong URL hướng đến người dùng.
 - **Không tìm thấy và không phải của bạn đều trả về `404`** với `code: "ORDER_NOT_FOUND"` (`scenarios.md` S-ORD-4 bước 2). UI hiển thị cùng thông điệp an toàn cho cả hai (`wireframes.md` §8).
 
@@ -530,6 +533,23 @@ Mật khẩu hiện tại phải được xác minh trước khi lưu một hash
 - **Giá topping:** toàn bộ VND, `0..100000`. Đơn hàng mới dùng nó ngay lập tức; đơn hàng trước đây giữ giá được lưu trong `order_item_toppings.unit_price`.
 
 **Lỗi:** `400` validate; `401`; `403` không phải admin; `404` `USER_NOT_FOUND` / `PROMOTION_NOT_FOUND` / `TOPPING_NOT_FOUND`; `409` `CANNOT_BLOCK_ADMIN`.
+
+## 11.4. `POST /api/v1/orders/:code/cancel` — khách tự hủy đơn
+
+**Xác thực:** **Yêu cầu JWT**. Theo phạm vi chủ sở hữu. Không có body.
+
+**Phản hồi `200`:** cùng dạng `GET /orders/:code` (§11), với `status: "CANCELLED"`. Đơn đã thanh toán có `payment: null` và `refund: { method, amount, refundedAt }`.
+
+**Quy tắc:**
+- Hủy được khi đơn đang `PENDING`, `PAYMENT_FAILED` hoặc `PAID`, tức quán chưa bắt đầu pha (sơ đồ trạng thái PDF §9.1, cùng luật với admin hủy). Từ `PREPARING` trở đi, hoặc đơn đã hủy, trả `409 INVALID_STATE_TRANSITION` và không thay đổi gì.
+- Hủy đơn `PAID` là hoàn tiền (cổng thanh toán là mock), trong một transaction:
+  - khoản thanh toán chuyển `REFUNDED`, ghi `refunded_at`;
+  - trả lại đúng lượng nguyên liệu trong `order_ingredients` và tồn kho topping;
+  - trừ lại điểm thưởng đã cộng, ghi một dòng `REVERSAL` (điểm âm) vào `loyalty_transactions`.
+- Đơn có mã giảm giá được trả lại một lượt dùng (`usedCount - 1`) khi bị hủy, dù khách hay admin hủy, dù đã thanh toán hay chưa.
+- Dòng đơn được khóa (`SELECT … FOR UPDATE`) trước khi đổi trạng thái, nên khách hủy cùng lúc với admin chuyển `PREPARING`, hoặc bấm hủy hai lần, chỉ một thao tác thành công và chỉ hoàn tiền một lần.
+
+**Lỗi:** `401` thiếu/hết hạn JWT; `404` `ORDER_NOT_FOUND` khi mã không tồn tại hoặc là đơn của người khác; `409` `INVALID_STATE_TRANSITION`.
 
 ## 12. Endpoint dự trữ (Task 10, không phải Giai đoạn 1)
 

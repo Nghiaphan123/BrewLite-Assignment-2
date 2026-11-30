@@ -173,4 +173,42 @@ describe('Concurrent stock (graded test c)', () => {
     expect(results.filter((r) => r.status === 409 && r.body.code === 'OUT_OF_STOCK')).toHaveLength(1);
     expect((await prisma.ingredient.findUniqueOrThrow({ where: { id: coffee.id } })).stock).toBe(5);
   });
+
+  /**
+  * Graded test (c), case 4 — the last cup, many buyers.
+  * The ingredients cover exactly one cup and ten customers pay at the same
+  * moment. Whoever's UPDATE reaches the ingredient row first takes it; the
+  * other nine wait on the row lock, re-read stock 0 and get 409 OUT_OF_STOCK.
+  * Exactly one order is PAID, one payment row is written, and the stock ends
+  * at 0, never below. Same scenario as `npm run demo:race`.
+  */
+  it('ten customers pay for the last cup at once: exactly one PAID, nine 409, stock 0', async () => {
+    const product = await seedProduct(prisma, { stock: 1, price: 55000 });
+    const buyers = await Promise.all(
+      Array.from({ length: 10 }, async (_, i) => {
+        const user = await seedUser(prisma, `race-last-cup-${i}@example.com`);
+        return { token: await loginAs(app, user.email), order: await seedOrder(prisma, user.id, product.id, { qty: 1 }) };
+      }),
+    );
+
+    const results = await Promise.all(
+      buyers.map(({ token, order }) =>
+        request(app.getHttpServer())
+          .post('/api/v1/payments')
+          .set('Authorization', `Bearer ${token}`)
+          .set('Idempotency-Key', randomUUID())
+          .send({ orderId: order.id, method: 'WALLET' }),
+      ),
+    );
+
+    expect(results.filter((r) => r.status === 200 && r.body.status === 'PAID')).toHaveLength(1);
+    expect(results.filter((r) => r.status === 409 && r.body.code === 'OUT_OF_STOCK')).toHaveLength(9);
+    expect(await productStock(prisma, product.id)).toBe(0);
+
+    const orderIds = buyers.map((b) => b.order.id);
+    const orders = await prisma.order.findMany({ where: { id: { in: orderIds } } });
+    expect(orders.filter((o) => o.status === 'PAID')).toHaveLength(1);
+    expect(orders.filter((o) => o.status === 'PENDING')).toHaveLength(9); // losers keep their order and can retry later
+    expect(await prisma.payment.count({ where: { orderId: { in: orderIds } } })).toBe(1);
+  });
 });

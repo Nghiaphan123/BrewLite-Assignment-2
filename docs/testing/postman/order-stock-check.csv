@@ -1,0 +1,12 @@
+case,description,product,size,qty,ingredient,set_stock,needed,expected_status,expected_code
+1,Vừa đủ 1 ly size S,Cà phê phin giới hạn,S,1,Cà phê phin đặc biệt,25,25,201,
+2,Thiếu 1 g cho 1 ly size S,Cà phê phin giới hạn,S,1,Cà phê phin đặc biệt,24,25,409,OUT_OF_STOCK
+3,Size M cần 32 g (125 % làm tròn lên) - đủ,Cà phê phin giới hạn,M,1,Cà phê phin đặc biệt,32,32,201,
+4,Size M cần 32 g - chỉ còn 31 g,Cà phê phin giới hạn,M,1,Cà phê phin đặc biệt,31,32,409,OUT_OF_STOCK
+5,Size L cần 38 g (150 % làm tròn lên) - đủ,Cà phê phin giới hạn,L,1,Cà phê phin đặc biệt,38,38,201,
+6,Size L cần 38 g - chỉ còn 37 g,Cà phê phin giới hạn,L,1,Cà phê phin đặc biệt,37,38,409,OUT_OF_STOCK
+7,2 ly size S cần 50 g - đủ,Cà phê phin giới hạn,S,2,Cà phê phin đặc biệt,50,50,201,
+8,2 ly size S cần 50 g - chỉ còn 49 g,Cà phê phin giới hạn,S,2,Cà phê phin đặc biệt,49,50,409,OUT_OF_STOCK
+9,Hết nguyên liệu (0 g),Cà phê phin giới hạn,S,1,Cà phê phin đặc biệt,0,25,409,OUT_OF_STOCK
+10,Món còn nhiều nguyên liệu - 2 ly size M,Cà phê sữa,M,2,,,,201,
+11,Số lượng 0 - lỗi validate,Cà phê phin giới hạn,S,0,Cà phê phin đặc biệt,25,0,400,

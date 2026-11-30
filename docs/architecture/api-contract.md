@@ -261,7 +261,8 @@ Mật khẩu hiện tại phải được xác minh trước khi lưu một hash
 
 **Hành vi server:**
 - **Tính lại `total` và từng `lineTotal` từ DB.** Giá do client cung cấp bị bỏ qua (`scenarios.md` S-ORD-1). Quy tắc giá là fixture dùng chung (`ui-decisions.md` §4.2): giá đơn vị = giá S + phụ phí size (S 0, M 5.000, L 10.000) + giá topping.
-- Tạo `Order` với `status = "PENDING"`, `userId` từ JWT, `createdAt`, và `code` (D3). **Không giảm stock** (ADR 0004 D1).
+- **Kiểm tra kho trước khi tạo đơn.** Tính lượng nguyên liệu cả đơn cần (công thức × size × số ly, cộng dồn qua các dòng và các món; §11.2) và số phần topping (một phần mỗi ly). Thiếu bất kỳ thứ gì, hoặc món chưa có công thức → `409 OUT_OF_STOCK` kèm `details`, không tạo đơn, không dùng lượt mã giảm giá.
+- Tạo `Order` với `status = "PENDING"`, `userId` từ JWT, `createdAt`, và `code` (D3). **Không giữ chỗ, không giảm stock** (ADR 0004 D1): thanh toán (§9) kiểm tra lại, vì nhiều khách có thể cùng tạo đơn cho ly cuối nhưng chỉ một người thanh toán được.
 - Tạo các dòng `OrderItem` với `productId`, `size`, `qty`, `lineTotal`, và các id topping.
 - Trả về `201` với tóm tắt đơn hàng; client sau đó gọi `POST /payments` (`scenarios.md` S-MAIN-1 bước 8).
 
@@ -291,6 +292,21 @@ Mật khẩu hiện tại phải được xác minh trước khi lưu một hash
 - `400` validate (`code: "VALIDATION_FAILED"` với `details`).
 - `400` `CART_EMPTY`, `PRODUCT_NOT_FOUND`, `TOPPING_NOT_FOUND`, `INVALID_SIZE`.
 - `401` thiếu/hết hạn JWT.
+- `409` `OUT_OF_STOCK` khi kho hiện tại không đủ cho cả đơn. `details` liệt kê từng chỗ thiếu:
+
+  ```json
+  {
+    "statusCode": 409,
+    "error": "Conflict",
+    "message": "Not enough stock for this order: Cà phê phin đặc biệt (needs 50 g, 25 left)",
+    "code": "OUT_OF_STOCK",
+    "details": [
+      { "type": "INGREDIENT", "id": "…", "name": "Cà phê phin đặc biệt", "unit": "GRAM", "needed": 50, "available": 25 }
+    ]
+  }
+  ```
+
+  `type` là `INGREDIENT`, `TOPPING` (`unit: "PORTION"`) hoặc `PRODUCT` (`reason: "NO_RECIPE"`).
 - `500` bất ngờ (C3, C10).
 
 ## 9. `POST /api/v1/payments`

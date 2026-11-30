@@ -16,6 +16,7 @@ describe('Products API (e2e)', () => {
   let prisma: PrismaService;
   const productId = randomUUID();
   const toppingId = randomUUID();
+  const ingredientId = randomUUID();
   const productName = `e2e-product-${productId.slice(0, 8)}`;
 
   beforeAll(async () => {
@@ -26,7 +27,16 @@ describe('Products API (e2e)', () => {
         name: productName,
         price: 35000,
         imageUrl: '/images/products/e2e.jpg',
-        stock: 7,
+      },
+    });
+    // 7 cups: 140 g of an ingredient at 20 g per size S cup.
+    await prisma.ingredient.create({
+      data: {
+        id: ingredientId,
+        name: `e2e-ingredient-${ingredientId.slice(0, 8)}`,
+        unit: 'GRAM',
+        stock: 140,
+        recipeItems: { create: { productId, amount: 20 } },
       },
     });
     await prisma.topping.create({
@@ -42,6 +52,7 @@ describe('Products API (e2e)', () => {
   afterAll(async () => {
     await prisma.topping.deleteMany({ where: { id: toppingId } });
     await prisma.product.deleteMany({ where: { id: productId } });
+    await prisma.ingredient.deleteMany({ where: { id: ingredientId } });
     await app.close();
   });
 

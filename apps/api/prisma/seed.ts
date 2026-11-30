@@ -5,8 +5,9 @@
 // twice does not create duplicates (NFR-12, test DB-T02).
 //
 // Data volume follows decision 12 (performance method): about 30 products and
-// 10 users, bcrypt cost 10. Prices are whole VND. Stock counts finished
-// drinks. Promotions follow.
+// 10 users, bcrypt cost 10. Prices are whole VND. Drinks have no stock of
+// their own: each has a recipe of ingredients, and ingredients have the stock.
+// Promotions follow.
 //
 // All data is synthetic. Do not put real customer data here.
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -34,40 +35,98 @@ const BCRYPT_COST = 10;
 const SEED_USER_PASSWORD = process.env.SEED_USER_PASSWORD ?? 'Brewlite@123';
 const SEED_USER_COUNT = 10;
 
-/** [name, size S price in VND, stock] */
-const products: Array<[string, number, number]> = [
-  ['Cà phê đen', 25000, 50],
-  ['Cà phê sữa', 29000, 50],
-  ['Bạc xỉu', 32000, 40],
-  ['Cà phê muối', 35000, 40],
-  ['Cà phê trứng', 39000, 30],
-  ['Cà phê cốt dừa', 39000, 30],
-  ['Espresso', 30000, 40],
-  ['Americano', 35000, 40],
-  ['Cappuccino', 45000, 30],
-  ['Latte', 45000, 30],
-  ['Caramel Macchiato', 49000, 25],
-  ['Mocha', 49000, 25],
-  ['Cold Brew', 45000, 20],
-  ['Cold Brew cam sả', 49000, 20],
-  ['Trà đào cam sả', 39000, 40],
-  ['Trà vải', 39000, 40],
-  ['Trà sen vàng', 42000, 30],
-  ['Trà ô long sữa', 39000, 30],
-  ['Trà sữa trân châu', 35000, 50],
-  ['Trà xanh Matcha Latte', 45000, 25],
-  ['Matcha đá xay', 52000, 20],
-  ['Cookie đá xay', 52000, 20],
-  ['Chocolate nóng', 42000, 25],
-  ['Chocolate đá xay', 52000, 20],
-  ['Sinh tố bơ', 45000, 15],
-  ['Sinh tố xoài', 42000, 15],
-  ['Nước ép cam', 39000, 20],
-  ['Nước ép dưa hấu', 35000, 20],
-  ['Yogurt việt quất', 42000, 15],
-  // Low stock on purpose: used by the out-of-stock and concurrency tests (AC-05, AC-06).
-  ['Cà phê phin giới hạn', 55000, 1],
+// ---------------------------------------------------------------- Ingredients
+//
+// What the shop buys. Stock and recipe amounts are whole grams (g),
+// millilitres (ml) or pieces. The opening stock is for a fresh database only:
+// re-running the seed does not reset live stock (it comes from goods receipts
+// on the admin page, and payments take it out).
+
+type Unit = 'GRAM' | 'MILLILITER' | 'PIECE';
+
+/** key -> [name, unit, opening stock, low-stock threshold] */
+const ingredients = {
+  robusta: ['Cà phê Robusta rang xay', 'GRAM', 5000, 1000],
+  arabica: ['Cà phê Arabica (espresso)', 'GRAM', 3000, 600],
+  condensedMilk: ['Sữa đặc', 'MILLILITER', 5000, 1000],
+  freshMilk: ['Sữa tươi không đường', 'MILLILITER', 10000, 2000],
+  sugar: ['Đường cát trắng', 'GRAM', 5000, 1000],
+  syrup: ['Nước đường', 'MILLILITER', 3000, 500],
+  salt: ['Muối biển', 'GRAM', 500, 100],
+  cream: ['Kem tươi (whipping cream)', 'MILLILITER', 3000, 500],
+  egg: ['Trứng gà', 'PIECE', 60, 12],
+  coconut: ['Nước cốt dừa', 'MILLILITER', 3000, 500],
+  caramel: ['Sốt caramel', 'MILLILITER', 1500, 300],
+  cocoa: ['Bột cacao', 'GRAM', 2000, 400],
+  orange: ['Cam tươi', 'PIECE', 80, 15],
+  lemongrass: ['Sả cây', 'GRAM', 500, 100],
+  blackTea: ['Trà đen', 'GRAM', 1000, 200],
+  lotusTea: ['Trà sen', 'GRAM', 600, 120],
+  oolong: ['Trà ô long', 'GRAM', 800, 150],
+  peach: ['Đào ngâm', 'PIECE', 300, 60],
+  lychee: ['Vải ngâm', 'PIECE', 300, 60],
+  creamer: ['Bột kem béo', 'GRAM', 3000, 500],
+  matcha: ['Bột matcha', 'GRAM', 1000, 200],
+  cookie: ['Bánh cookie socola', 'PIECE', 100, 20],
+  avocado: ['Bơ sáp', 'GRAM', 3000, 600],
+  mango: ['Xoài cát', 'GRAM', 3000, 600],
+  watermelon: ['Dưa hấu', 'GRAM', 5000, 1000],
+  yogurt: ['Sữa chua', 'PIECE', 60, 12],
+  blueberry: ['Mứt việt quất', 'GRAM', 1000, 200],
+  ice: ['Đá viên', 'GRAM', 50000, 10000],
+  coldCup: ['Ly nhựa + nắp (ly lạnh)', 'PIECE', 500, 100],
+  hotCup: ['Ly giấy + nắp (ly nóng)', 'PIECE', 300, 60],
+  // Enough for exactly one cup on purpose: the out-of-stock and concurrency
+  // demos use "Cà phê phin giới hạn" (AC-05, AC-06).
+  specialPhin: ['Cà phê phin đặc biệt', 'GRAM', 25, 0],
+} satisfies Record<string, [string, Unit, number, number]>;
+
+type IngredientKey = keyof typeof ingredients;
+
+// ---------------------------------------------------------------- Menu and recipes
+//
+// [name, size S price in VND, recipe]. A recipe amount is for one size S cup;
+// sizes M and L use 125 % and 150 % of the grams and millilitres (pieces stay
+// the same), see apps/api/src/modules/inventory/recipe.ts.
+
+type Recipe = Partial<Record<IngredientKey, number>>;
+
+const products: Array<[string, number, Recipe]> = [
+  ['Cà phê đen', 25000, { robusta: 20, sugar: 10, ice: 150, coldCup: 1 }],
+  ['Cà phê sữa', 29000, { robusta: 20, condensedMilk: 30, ice: 150, coldCup: 1 }],
+  ['Bạc xỉu', 32000, { robusta: 10, condensedMilk: 30, freshMilk: 80, ice: 150, coldCup: 1 }],
+  ['Cà phê muối', 35000, { robusta: 20, condensedMilk: 20, cream: 30, salt: 1, ice: 150, coldCup: 1 }],
+  ['Cà phê trứng', 39000, { robusta: 20, egg: 1, condensedMilk: 20, sugar: 10, hotCup: 1 }],
+  ['Cà phê cốt dừa', 39000, { robusta: 20, coconut: 40, condensedMilk: 20, ice: 150, coldCup: 1 }],
+  ['Espresso', 30000, { arabica: 18, hotCup: 1 }],
+  ['Americano', 35000, { arabica: 18, ice: 150, coldCup: 1 }],
+  ['Cappuccino', 45000, { arabica: 18, freshMilk: 120, hotCup: 1 }],
+  ['Latte', 45000, { arabica: 18, freshMilk: 180, hotCup: 1 }],
+  ['Caramel Macchiato', 49000, { arabica: 18, freshMilk: 150, caramel: 20, ice: 150, coldCup: 1 }],
+  ['Mocha', 49000, { arabica: 18, freshMilk: 150, cocoa: 15, sugar: 10, hotCup: 1 }],
+  ['Cold Brew', 45000, { arabica: 25, ice: 150, coldCup: 1 }],
+  ['Cold Brew cam sả', 49000, { arabica: 25, orange: 1, lemongrass: 5, syrup: 15, ice: 150, coldCup: 1 }],
+  ['Trà đào cam sả', 39000, { blackTea: 5, peach: 3, orange: 1, lemongrass: 5, syrup: 20, ice: 150, coldCup: 1 }],
+  ['Trà vải', 39000, { blackTea: 5, lychee: 4, syrup: 20, ice: 150, coldCup: 1 }],
+  ['Trà sen vàng', 42000, { lotusTea: 5, freshMilk: 50, syrup: 20, ice: 150, coldCup: 1 }],
+  ['Trà ô long sữa', 39000, { oolong: 5, freshMilk: 100, syrup: 15, ice: 150, coldCup: 1 }],
+  ['Trà sữa trân châu', 35000, { blackTea: 5, creamer: 25, sugar: 20, ice: 150, coldCup: 1 }],
+  ['Trà xanh Matcha Latte', 45000, { matcha: 5, freshMilk: 180, syrup: 15, ice: 150, coldCup: 1 }],
+  ['Matcha đá xay', 52000, { matcha: 8, freshMilk: 120, cream: 30, sugar: 20, ice: 200, coldCup: 1 }],
+  ['Cookie đá xay', 52000, { cookie: 2, freshMilk: 120, cream: 30, sugar: 15, ice: 200, coldCup: 1 }],
+  ['Chocolate nóng', 42000, { cocoa: 25, freshMilk: 200, sugar: 10, hotCup: 1 }],
+  ['Chocolate đá xay', 52000, { cocoa: 25, freshMilk: 120, cream: 30, sugar: 15, ice: 200, coldCup: 1 }],
+  ['Sinh tố bơ', 45000, { avocado: 150, condensedMilk: 30, freshMilk: 50, ice: 150, coldCup: 1 }],
+  ['Sinh tố xoài', 42000, { mango: 150, condensedMilk: 20, freshMilk: 50, ice: 150, coldCup: 1 }],
+  ['Nước ép cam', 39000, { orange: 3, syrup: 10, ice: 100, coldCup: 1 }],
+  ['Nước ép dưa hấu', 35000, { watermelon: 300, syrup: 10, ice: 100, coldCup: 1 }],
+  ['Yogurt việt quất', 42000, { yogurt: 1, blueberry: 30, freshMilk: 50, ice: 150, coldCup: 1 }],
+  // Low stock on purpose: one cup, used by the out-of-stock and concurrency demos (AC-05, AC-06).
+  ['Cà phê phin giới hạn', 55000, { specialPhin: 25, hotCup: 1 }],
 ];
+
+const ingredientKeys = Object.keys(ingredients) as IngredientKey[];
+const ingredientId = (key: IngredientKey): string => id('50000000', ingredientKeys.indexOf(key) + 1);
 
 /** Topping price is +5,000 VND each (decision 6). */
 const toppings: string[] = [
@@ -79,21 +138,38 @@ const toppings: string[] = [
 ];
 const TOPPING_PRICE = 5000;
 
+async function seedIngredients(): Promise<void> {
+  for (const key of ingredientKeys) {
+    const [name, unit, stock, lowStockThreshold] = ingredients[key];
+    await prisma.ingredient.upsert({
+      where: { id: ingredientId(key) },
+      // Re-running the seed keeps live stock (receipts and payments change it).
+      update: { name, unit },
+      create: { id: ingredientId(key), name, unit, stock, lowStockThreshold },
+    });
+  }
+}
+
 async function seedProducts(): Promise<void> {
-  for (const [index, [name, price, stock]] of products.entries()) {
+  for (const [index, [name, price, recipe]] of products.entries()) {
     const productId = id('10000000', index + 1);
+    const imageUrl = `/images/products/${index + 1}.jpg`;
     await prisma.product.upsert({
       where: { id: productId },
-      // Re-running the seed refreshes the menu but does not reset live stock.
-      update: { name, price, imageUrl: `/images/products/${index + 1}.jpg` },
-      create: {
-        id: productId,
-        name,
-        price,
-        imageUrl: `/images/products/${index + 1}.jpg`,
-        stock,
-      },
+      update: { name, price, imageUrl },
+      create: { id: productId, name, price, imageUrl },
     });
+    // A recipe the admin already edited is kept; only a drink without one gets the seed recipe.
+    const hasRecipe = await prisma.recipeItem.count({ where: { productId } });
+    if (hasRecipe === 0) {
+      await prisma.recipeItem.createMany({
+        data: (Object.entries(recipe) as Array<[IngredientKey, number]>).map(([key, amount]) => ({
+          productId,
+          ingredientId: ingredientId(key),
+          amount,
+        })),
+      });
+    }
   }
 }
 
@@ -162,19 +238,23 @@ async function seedPromotions(): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  await seedIngredients();
   await seedProducts();
   await seedToppings();
   await seedUsers();
   await seedPromotions();
-  const [productCount, toppingCount, userCount, promotionCount] =
+  const [productCount, ingredientCount, recipeCount, toppingCount, userCount, promotionCount] =
     await Promise.all([
       prisma.product.count(),
+      prisma.ingredient.count(),
+      prisma.recipeItem.count(),
       prisma.topping.count(),
       prisma.user.count(),
       prisma.promotion.count(),
     ]);
   console.log(
-    `Seed done: ${productCount} products, ${toppingCount} toppings, ` +
+    `Seed done: ${productCount} products, ${ingredientCount} ingredients, ` +
+      `${recipeCount} recipe lines, ${toppingCount} toppings, ` +
       `${userCount} users, ${promotionCount} promotions.`,
   );
 }

@@ -27,20 +27,50 @@ export async function seedUser(
   });
 }
 
+/**
+ * A drink with a one-line recipe: one piece of its own ingredient per cup, with
+ * `stock` pieces in stock. Pieces do not scale with the size, so the drink can
+ * make exactly `stock` cups of any size, and no other test touches the
+ * ingredient. Tests read and change the cups left with productStock /
+ * setProductStock.
+ */
 export async function seedProduct(
   prisma: PrismaService,
   overrides: { stock?: number; price?: number; name?: string } = {},
 ) {
-  return prisma.product.create({
+  const product = await prisma.product.create({
     data: {
       id: randomUUID(),
       name: overrides.name ?? 'Cà phê sữa',
       price: overrides.price ?? 35000,
       imageUrl: 'https://example.com/x.jpg',
-      stock: overrides.stock ?? 10,
-      version: 0,
     },
   });
+  await prisma.ingredient.create({
+    data: {
+      id: randomUUID(),
+      name: `E2E ingredient ${product.id}`,
+      unit: 'PIECE',
+      stock: overrides.stock ?? 10,
+      recipeItems: { create: { productId: product.id, amount: 1 } },
+    },
+  });
+  return product;
+}
+
+/** The ingredient seedProduct made for this drink. */
+async function ownIngredient(prisma: PrismaService, productId: string) {
+  return prisma.ingredient.findUniqueOrThrow({ where: { name: `E2E ingredient ${productId}` } });
+}
+
+/** Cups left of a drink made by seedProduct (= pieces of its ingredient in stock). */
+export async function productStock(prisma: PrismaService, productId: string): Promise<number> {
+  return (await ownIngredient(prisma, productId)).stock;
+}
+
+export async function setProductStock(prisma: PrismaService, productId: string, stock: number) {
+  const ingredient = await ownIngredient(prisma, productId);
+  await prisma.ingredient.update({ where: { id: ingredient.id }, data: { stock } });
 }
 
 export async function seedOrder(

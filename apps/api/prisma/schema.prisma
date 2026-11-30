@@ -10,7 +10,8 @@
 // - Money is whole VND stored as Int. No Decimal, no Float.
 // - IDs are UUID strings. DateTime values are stored in UTC.
 // - Model names are PascalCase; table names are snake_case through @@map.
-// - Stock decrements at payment success (PAID) under optimistic lock on version.
+// - Drinks have no stock of their own: a drink is made from ingredients (recipe_items),
+//   and ingredient stock decrements at payment success (PAID) with a conditional UPDATE.
 // - Stale PENDING orders do not hold stock and have no background auto-cancel in Phase 1 (ADR 0004 D1, D6).
 // - Checks that Prisma cannot express directly (stock >= 0, qty > 0) are enforced in migration SQL.
 //
@@ -59,6 +60,13 @@ enum PromotionType {
   FIXED
 }
 
+/// Unit an ingredient is counted in. Stock and recipe amounts are whole numbers of it.
+enum IngredientUnit {
+  GRAM
+  MILLILITER
+  PIECE
+}
+
 enum LoyaltyTransactionType {
   EARN
   REVERSAL
@@ -84,26 +92,95 @@ model User {
   payments  Payment[]
   cart      Cart?
   loyaltyTransactions LoyaltyTransaction[]
+  ingredientReceipts  IngredientReceipt[]
 
   @@map("users")
 }
 
-/// A drink on the menu. `price` is the size S price; `stock` counts finished drinks.
+/// A drink on the menu. `price` is the size S price. A drink has no stock of its own:
+/// the number of cups left is computed from its recipe and the ingredient stock.
 model Product {
   id       String @id @default(uuid()) @db.Uuid
   name     String
   /// Whole VND, size S.
   price    Int
   imageUrl String @map("image_url")
-  /// Finished drinks available. Check stock >= 0 is in the migration SQL.
-  stock    Int    @default(0)
-  /// Optimistic lock: every stock update is conditional on the version and increments it.
-  version  Int    @default(0)
 
-  orderItems OrderItem[]
-  cartItems  CartItem[]
+  orderItems  OrderItem[]
+  cartItems   CartItem[]
+  recipeItems RecipeItem[]
 
   @@map("products")
+}
+
+/// Something the shop buys and makes drinks from (coffee, milk, sugar, cups...).
+/// Check stock >= 0 and low_stock_threshold >= 0 is in the migration SQL.
+model Ingredient {
+  id                String         @id @default(uuid()) @db.Uuid
+  name              String         @unique
+  unit              IngredientUnit
+  /// Amount in stock, in `unit`.
+  stock             Int            @default(0)
+  /// The admin page warns when stock is at or below this amount.
+  lowStockThreshold Int            @default(0) @map("low_stock_threshold")
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  recipeItems RecipeItem[]
+  receipts    IngredientReceipt[]
+  orderUsages OrderIngredient[]
+
+  @@map("ingredients")
+}
+
+/// One line of a drink's recipe: how much of an ingredient one size S cup uses.
+/// Sizes M and L use more (modules/inventory/recipe.ts). Check amount > 0 is in the migration SQL.
+model RecipeItem {
+  productId    String @map("product_id") @db.Uuid
+  ingredientId String @map("ingredient_id") @db.Uuid
+  /// Amount for one size S cup, in the ingredient's unit.
+  amount       Int
+
+  product    Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+
+  @@id([productId, ingredientId])
+  @@index([ingredientId])
+  @@map("recipe_items")
+}
+
+/// A goods receipt (phiếu nhập hàng): an admin adds `quantity` of an ingredient to stock.
+/// Check quantity > 0 and cost >= 0 is in the migration SQL.
+model IngredientReceipt {
+  id           String   @id @default(uuid()) @db.Uuid
+  ingredientId String   @map("ingredient_id") @db.Uuid
+  /// Amount received, in the ingredient's unit.
+  quantity     Int
+  /// Total paid for this receipt, whole VND. 0 when not recorded.
+  cost         Int      @default(0)
+  note         String?
+  createdById  String?  @map("created_by_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  createdBy  User?      @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([ingredientId, createdAt(sort: Desc)])
+  @@map("ingredient_receipts")
+}
+
+/// What a paid order took out of ingredient stock. Cancelling the order gives back
+/// exactly these amounts, even if the recipe changed after the payment.
+model OrderIngredient {
+  orderId      String @map("order_id") @db.Uuid
+  ingredientId String @map("ingredient_id") @db.Uuid
+  /// Amount taken, in the ingredient's unit. Check quantity > 0 is in the migration SQL.
+  quantity     Int
+
+  order      Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  ingredient Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+
+  @@id([orderId, ingredientId])
+  @@map("order_ingredients")
 }
 
 /// An available topping (+5,000 VND each per menu/contract). `active` hides it without deleting it.
@@ -171,6 +248,7 @@ model Order {
   items               OrderItem[]
   payments            Payment[]
   loyaltyTransactions LoyaltyTransaction[]
+  ingredientUsages    OrderIngredient[]
 
   /// GET /orders/me lists a user's orders newest first.
   @@index([userId, createdAt(sort: Desc)])

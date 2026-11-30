@@ -4,6 +4,7 @@ import {
   ProductsService,
   toAbsoluteImageUrl,
 } from './products.service.js';
+import { RECIPE_STOCK_SELECT } from '../inventory/product-stock.js';
 
 const PRODUCT_ID = '10000000-0000-4000-8000-000000000001';
 
@@ -50,7 +51,8 @@ describe('ProductsService', () => {
         name: 'Cà phê sữa',
         price: 35000,
         imageUrl: '/images/products/2.jpg',
-        stock: 20,
+        // 400 g of coffee at 20 g per size S cup = 20 cups.
+        recipeItems: [{ amount: 20, ingredient: { unit: 'GRAM', stock: 400 } }],
       },
     ]);
 
@@ -63,7 +65,7 @@ describe('ProductsService', () => {
         name: true,
         price: true,
         imageUrl: true,
-        stock: true,
+        recipeItems: RECIPE_STOCK_SELECT,
       },
     });
     expect(result.total).toBe(1);
@@ -79,6 +81,16 @@ describe('ProductsService', () => {
     expect(result.items[0]).not.toHaveProperty('version');
   });
 
+  it('shows a drink without a recipe as sold out (stock 0)', async () => {
+    prisma.product.findMany.mockResolvedValue([
+      { id: PRODUCT_ID, name: 'Món mới', price: 30000, imageUrl: '/x.jpg', recipeItems: [] },
+    ]);
+
+    const result = await service.list();
+
+    expect(result.items[0].stock).toBe(0);
+  });
+
   it('returns an empty collection, not 404, when the menu is empty', async () => {
     prisma.product.findMany.mockResolvedValue([]);
 
@@ -91,7 +103,7 @@ describe('ProductsService', () => {
       name: 'Cà phê sữa',
       price: 29000,
       imageUrl: 'https://cdn.example.com/ca-phe-sua.jpg',
-      stock: 50,
+      recipeItems: [{ amount: 1, ingredient: { unit: 'PIECE', stock: 50 } }],
     });
     prisma.topping.findMany.mockResolvedValue([
       { id: 't1', name: 'Kem cheese', price: 5000, stock: 12 },

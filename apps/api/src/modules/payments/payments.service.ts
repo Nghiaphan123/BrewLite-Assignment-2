@@ -17,11 +17,13 @@
  * 4. Otherwise, in one $transaction:
  *    - a PAYMENT_FAILED order is retried through PENDING (PDF §9.1), then
  *      assertTransition(PENDING, PAID | PAYMENT_FAILED)
- *    - on success: decrement stock under optimistic lock (Product.version),
- *      decrement topping stock (one portion per cup, see topping-usage.ts),
- *      accrue loyalty (floor(total/1000)), update order, create Payment row.
- *      A drink or a topping without enough stock fails the whole payment with
- *      409 OUT_OF_STOCK, and nothing is decremented.
+ *    - on success: take each drink's recipe out of ingredient stock with a
+ *      conditional UPDATE (inventory/recipe.ts) and record it in
+ *      order_ingredients, decrement topping stock (one portion per cup, see
+ *      topping-usage.ts), accrue loyalty (floor(total/1000)), update order,
+ *      create Payment row. A missing ingredient or topping (or a drink with no
+ *      recipe) fails the whole payment with 409 OUT_OF_STOCK, and the
+ *      transaction rolls back, so nothing is decremented.
  *    - on failure: update order to PAYMENT_FAILED, create Payment row (FAILED),
  *      no stock change, no points.
  *
@@ -48,6 +50,7 @@ import { hashPaymentRequest } from './payment-hash.js';
 import { LoyaltyTransactionType, PaymentMethod, PaymentStatus } from '../../generated/prisma/enums.js';
 import { loyaltyPointsFor } from './loyalty.js';
 import { toppingUsage } from '../orders/topping-usage.js';
+import { ingredientUsage, type RecipeLine } from '../inventory/recipe.js';
 
 /**
  * What a replayed request answers: the outcome of that attempt. A payment that
@@ -128,6 +131,13 @@ export class PaymentsService {
 
     try {
       return await this.prisma.$transaction(async (tx) => {
+        // Lock the order row first: two payments of the same order (a double
+        // click with two keys, or a replay racing the first request) run one
+        // after the other, and the second one sees the status the first wrote.
+        // Without the lock both could read PENDING and take the ingredients
+        // twice. orderId is a UUID (CreatePaymentDto), so the cast cannot fail.
+        await tx.$queryRaw`SELECT 1 FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
+
         const order = await tx.order.findUnique({
           where: { id: orderId },
           include: { items: { include: { toppings: true } } },
@@ -186,48 +196,79 @@ export class PaymentsService {
         assertTransition(currentStatus, nextOrderStatus);
 
         if (isMockSuccess) {
+          // Ingredients: every cup takes its recipe out of ingredient stock
+          // (inventory/recipe.ts; sizes M and L use more). A drink without a
+          // recipe cannot be made. The stock check and the decrement are one
+          // conditional UPDATE (stock >= needed), so two payments that race for
+          // the last grams cannot both succeed: Postgres locks the row, and the
+          // second UPDATE re-reads the stock and matches nothing (Task 10c).
+          // ingredientUsage sorts by id, so concurrent payments lock rows in
+          // the same order and cannot deadlock.
+          const recipes = await tx.recipeItem.findMany({
+            where: { productId: { in: [...new Set(order.items.map((item) => item.productId))] } },
+            select: { productId: true, ingredientId: true, amount: true, ingredient: { select: { unit: true } } },
+          });
+          const recipeByProduct = new Map<string, RecipeLine[]>();
+          for (const row of recipes) {
+            const lines = recipeByProduct.get(row.productId) ?? [];
+            lines.push({ ingredientId: row.ingredientId, amount: row.amount, unit: row.ingredient.unit });
+            recipeByProduct.set(row.productId, lines);
+          }
+
           for (const item of order.items) {
-            const product = await tx.product.findUnique({
-              where: { id: item.productId },
-            });
-
-            if (!product || product.stock < item.qty) {
+            if (!recipeByProduct.has(item.productId)) {
+              const product = await tx.product.findUnique({ where: { id: item.productId } });
               throw new ConflictException({
                 statusCode: 409,
                 error: 'Conflict',
-                message: `Product ${product?.name ?? item.productId} is out of stock`,
-                code: 'OUT_OF_STOCK',
-              });
-            }
-
-            const updated = await tx.product.updateMany({
-              where: { id: product.id, version: product.version },
-              data: {
-                stock: { decrement: item.qty },
-                version: { increment: 1 },
-              },
-            });
-
-            if (updated.count === 0) {
-              throw new ConflictException({
-                statusCode: 409,
-                error: 'Conflict',
-                message: `Concurrent update conflict on stock for product ${product.name}`,
+                message: `Product ${product?.name ?? item.productId} has no recipe and cannot be made`,
                 code: 'OUT_OF_STOCK',
               });
             }
           }
 
-          // Toppings: one portion per cup. The stock check and the decrement
-          // are one conditional UPDATE (stock >= needed), so two payments that
-          // race for the last portion cannot both succeed: Postgres locks the
-          // row, and the second UPDATE re-reads the stock and matches nothing.
-          const usage = toppingUsage(
+          const ingredientsNeeded = ingredientUsage(
             order.items.map((item) => ({
+              size: item.size,
               qty: item.qty,
-              toppingIds: item.toppings.map((t) => t.toppingId),
+              recipe: recipeByProduct.get(item.productId)!,
             })),
           );
+          for (const [ingredientId, needed] of ingredientsNeeded) {
+            const taken = await tx.ingredient.updateMany({
+              where: { id: ingredientId, stock: { gte: needed } },
+              data: { stock: { decrement: needed } },
+            });
+            if (taken.count === 0) {
+              const ingredient = await tx.ingredient.findUnique({ where: { id: ingredientId } });
+              throw new ConflictException({
+                statusCode: 409,
+                error: 'Conflict',
+                message: `Not enough ${ingredient?.name ?? ingredientId} in stock for this order`,
+                code: 'OUT_OF_STOCK',
+              });
+            }
+          }
+          // What this payment took, so cancelling the order gives back exactly
+          // these amounts even if a recipe changes later.
+          await tx.orderIngredient.createMany({
+            data: [...ingredientsNeeded].map(([ingredientId, quantity]) => ({
+              orderId,
+              ingredientId,
+              quantity,
+            })),
+          });
+
+          // Toppings: one portion per cup, same conditional UPDATE. Sorted by
+          // id for the same lock-order reason as the ingredients.
+          const usage = [
+            ...toppingUsage(
+              order.items.map((item) => ({
+                qty: item.qty,
+                toppingIds: item.toppings.map((t) => t.toppingId),
+              })),
+            ),
+          ].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
           for (const [toppingId, needed] of usage) {
             const taken = await tx.topping.updateMany({
               where: { id: toppingId, stock: { gte: needed } },
@@ -291,9 +332,10 @@ export class PaymentsService {
       // Handle concurrent replay scenarios:
       // 1. P2002: Unique constraint violation on (userId, idempotencyKey) - the other
       //    transaction committed the Payment row first.
-      // 2. OUT_OF_STOCK: Optimistic lock conflict on product stock - both transactions
-      //    tried to decrement stock for the same order concurrently. If a payment with
-      //    the same idempotency key and hash already exists, this is a replay.
+      // 2. OUT_OF_STOCK: both transactions tried to take the same order's
+      //    ingredients concurrently and the second found the stock already gone.
+      //    If a payment with the same idempotency key and hash already exists,
+      //    this is a replay.
       const errorResponse =
         err instanceof ConflictException ? err.getResponse() : undefined;
       const isConcurrentReplay =

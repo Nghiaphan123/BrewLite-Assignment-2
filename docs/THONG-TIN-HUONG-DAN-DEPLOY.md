@@ -18,7 +18,21 @@ Tài liệu ôn vấn đáp và bàn giao. Nội dung gồm: hệ thống chạy
 | Kho image | GitHub Container Registry (GHCR) | `ghcr.io/nghiaphan123/brewlite-api:<sha>`, `ghcr.io/nghiaphan123/brewlite-web:<sha>` |
 | CI/CD | GitHub Actions | `.github/workflows/ci.yml`, `.github/workflows/cd.yml` |
 
-Bản đang chạy: **v1.0.0**, commit `40d8c7c`, phát hành ngày 30/11/2026.
+Bản phát hành đầu tiên là **v1.0.0** (commit `40d8c7c`, ngày 30/11/2026). Từ đó, mỗi PR được merge vào `main` với CI xanh sẽ tự deploy. Muốn biết production đang chạy commit nào: Render → service → SHA của image, hoặc lần chạy mới nhất ở **Actions → CD**.
+
+### Bản deploy (production) và bản chạy trên máy (local)
+
+| | **Production (Render)** | Local (Docker trên máy bạn) |
+|---|---|---|
+| Web | **https://brewlite-web-nzn9.onrender.com** | `http://localhost:3000` |
+| API | **https://brewlite-api-qana.onrender.com/api/v1** | `http://localhost:3001/api/v1` |
+| Health check | **https://brewlite-api-qana.onrender.com/api/v1/health** | `http://localhost:3001/api/v1/health` |
+| Database | `brewlite-db` trên Render | PostgreSQL trong Docker |
+| Ai truy cập được | Bất kỳ ai có Internet | Chỉ máy đang chạy `docker compose up` |
+| Cập nhật khi nào | Merge PR vào `main`, CI xanh, CD tự deploy | `docker compose up --build -d` |
+| Dùng khi nào | **Demo, nộp bài, vấn đáp** | Viết code và thử trước khi mở PR |
+
+Cùng một code, khác database và khác URL. URL không viết cứng trong code mà đặt qua biến môi trường (`NEXT_PUBLIC_API_URL`, `CORS_ORIGIN`, `WEB_ORIGIN`). Đây là lý do cùng một image chạy được ở cả hai nơi.
 
 ### Sơ đồ kiến trúc production
 

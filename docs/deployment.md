@@ -1,6 +1,25 @@
-# BrewLite - Hướng dẫn Triển khai Cục bộ
+# BrewLite - Hướng dẫn Triển khai (cục bộ và production)
 
-Hướng dẫn này mô tả việc triển khai Docker Compose cục bộ cho phát triển và demo trên lớp. Stack được định nghĩa trong [`docker-compose.yml`](../docker-compose.yml) (`S-04`) với các image trong `apps/api/Dockerfile` và `apps/web/Dockerfile`. Phần production và rollback được thêm trong `D-15` (P7).
+Mục 1–8 mô tả việc triển khai Docker Compose cục bộ cho phát triển và demo trên lớp. Mục 10 mô tả production trên Render.
+
+## Đường dẫn: bản deploy (production) và bản chạy trên máy (local)
+
+**Dùng để demo, nộp bài hoặc gửi cho người khác: luôn dùng link production.**
+
+| | **Production (Render)** | Local (Docker trên máy bạn) |
+|---|---|---|
+| Web | **https://brewlite-web-nzn9.onrender.com** | `http://localhost:3000` |
+| API | **https://brewlite-api-qana.onrender.com/api/v1** | `http://localhost:3001/api/v1` |
+| Health check | **https://brewlite-api-qana.onrender.com/api/v1/health** | `http://localhost:3001/api/v1/health` |
+| Database | `brewlite-db` trên Render (PostgreSQL 17, Singapore) | PostgreSQL trong Docker (`db`, volume `db-data`) |
+| Ai truy cập được | Bất kỳ ai có Internet | Chỉ máy đang chạy `docker compose up` |
+| Cập nhật khi nào | Tự động khi merge PR vào `main` và CI xanh (mục 10) | Khi bạn chạy `docker compose up --build -d` |
+| Dùng khi nào | Demo, nộp bài, vấn đáp | Viết code và thử trước khi mở PR |
+
+- `localhost` nghĩa là "chính máy đang mở trình duyệt", nên link local chỉ mở được khi Docker đang chạy trên máy đó.
+- Hai bản dùng **cùng một code** nhưng **khác database**: dữ liệu tạo ở local không xuất hiện trên production và ngược lại.
+- Code không viết cứng URL nào. Mỗi môi trường đặt URL qua biến `NEXT_PUBLIC_API_URL`, `CORS_ORIGIN`, `WEB_ORIGIN`: ở local là `localhost`, trên Render là các URL `onrender.com`.
+- Production chạy gói Free nên ngủ khi không ai truy cập. Trước buổi demo khoảng 1 phút, mở link web và link health để đánh thức. Stack được định nghĩa trong [`docker-compose.yml`](../docker-compose.yml) (`S-04`) với các image trong `apps/api/Dockerfile` và `apps/web/Dockerfile`. Phần production và rollback được thêm trong `D-15` (P7).
 
 ## 1. Yêu cầu tiên quyết
 
@@ -30,12 +49,17 @@ POSTGRES_DB=brewlite
 POSTGRES_USER=brewlite
 POSTGRES_PASSWORD=change-me-local
 POSTGRES_PORT=5432
-DATABASE_URL=postgresql://brewlite:change-me-local@localhost:5432/brewlite
-JWT_SECRET=replace-with-local-random-secret
+DATABASE_URL=postgresql://brewlite:change-me-local@localhost:5432/brewlite?schema=public
+JWT_SECRET=<chuỗi ngẫu nhiên từ 32 ký tự trở lên>
 API_PORT=3001
 CORS_ORIGIN=http://localhost:3000
-NEXT_PUBLIC_API_URL=http://localhost:3001
+WEB_ORIGIN=http://localhost:3000
+PAYMENT_PROVIDER=mock
+PAYMENT_MOCK_MODE=success
+NEXT_PUBLIC_API_URL=http://localhost:3001/api/v1
 ```
+
+`JWT_SECRET` phải dài **từ 32 ký tự trở lên**. API từ chối khởi động nếu thiếu hoặc ngắn hơn ([`common/jwt-secret.ts`](../apps/api/src/common/jwt-secret.ts)). `NEXT_PUBLIC_API_URL` phải kết thúc bằng `/api/v1` (global prefix của Nest, ADR 0005).
 
 `DATABASE_URL` trong `.env` dành cho các lệnh Prisma chạy trên máy của bạn (host `localhost`). Docker Compose xây dựng `DATABASE_URL` riêng của container API từ các giá trị `POSTGRES_*` với host `db`, nên bạn không chỉnh sửa nó cho Compose. Prisma (ADR 002) đọc nó qua `apps/api/prisma.config.ts`. `CORS_ORIGIN` phải khớp với URL mà trình duyệt dùng cho frontend, vì trình duyệt gọi API trực tiếp. Dùng thông tin đăng nhập được mã hóa URL trong `DATABASE_URL` nếu mật khẩu chứa ký tự dành riêng cho URL; Compose chèn `POSTGRES_PASSWORD` vào URL của nó nguyên trạng, nên hãy chọn mật khẩu cục bộ không có chúng. Bí mật production phải đến từ môi trường triển khai hoặc kho bí mật.
 
@@ -71,7 +95,7 @@ Các script Prisma trong `apps/api` (chạy chúng trong container, hoặc trên
 | `npm run db:seed`     | `prisma db seed`        | Nạp dữ liệu mẫu                                  |
 | `npm run db:reset`    | `prisma migrate reset`  | Xóa và xây dựng lại cơ sở dữ liệu cục bộ         |
 
-Mở UI tại `http://localhost:3000`; nó hiển thị đăng nhập/đăng ký trước và mở menu tại `/menu` sau khi xác thực thành công. Tiêu đề menu hiển thị tên khách hàng bên cạnh giỏ hàng; dropdown tài khoản cung cấp chi tiết hồ sơ, đổi mật khẩu, và đăng xuất. Cơ sở API là `http://localhost:3001`.
+Mở UI tại `http://localhost:3000`; nó hiển thị đăng nhập/đăng ký trước và mở menu tại `/menu` sau khi xác thực thành công. Tiêu đề menu hiển thị tên khách hàng bên cạnh giỏ hàng; dropdown tài khoản cung cấp chi tiết hồ sơ, đổi mật khẩu, và đăng xuất. Cơ sở API là `http://localhost:3001/api/v1` (health: `http://localhost:3001/api/v1/health`).
 
 ## 5. Luồng smoke demo
 
@@ -106,7 +130,7 @@ docker compose up --build -d
 ## 7. Manifest Compose
 
 - `db` có health check `pg_isready` và giữ dữ liệu trong volume có tên `db-data`.
-- `api` chỉ khởi động sau khi `db` khỏe mạnh, chạy `prisma migrate deploy`, rồi khởi động NestJS. Health check của nó gọi `GET /api/v1` bên trong container. Trong lúc chạy migration, `docker compose ps` hiển thị `health: starting` (máy chậm có thể hiện `unhealthy` vài phút); khi NestJS đã khởi động xong thì chuyển sang `healthy`.
+- `api` chỉ khởi động sau khi `db` khỏe mạnh, chạy `prisma migrate deploy`, rồi khởi động NestJS. Health check của nó gọi `GET /api/v1/health` bên trong container. Trong lúc chạy migration, `docker compose ps` hiển thị `health: starting` (máy chậm có thể hiện `unhealthy` vài phút); khi NestJS đã khởi động xong thì chuyển sang `healthy`.
 - `web` được build với `NEXT_PUBLIC_API_URL` như một build argument, vì Next.js nhúng nó tại thời điểm build. Build lại image web sau khi thay đổi nó.
 - Tất cả dịch vụ chia sẻ mạng Compose riêng mặc định; chỉ cổng 3000, 3001, và cổng cơ sở dữ liệu được publish cho sử dụng cục bộ.
 - Nhà cung cấp thanh toán là mock (`PAYMENT_PROVIDER=mock`); thông tin đăng nhập cục bộ là placeholder.
@@ -151,8 +175,8 @@ Gắn tag `v*` vẫn dùng được để đánh dấu một phiên bản, hoặ
 
 Render chỉ tạo được service từ một image đã tồn tại, và các lần deploy sau chỉ được đổi tag. Vì vậy phải có image trên GHCR trước.
 
-1. Commit và push `cd.yml` lên `main`.
-2. GitHub → repo → tab **Actions** → **CD** → **Run workflow** → tick **push_only** → **Run workflow**.
+1. `cd.yml` phải có trên `main`. `main` được bảo vệ, nên mọi thay đổi phải đi qua PR. Với repo hiện tại, bước này đã làm xong ngày 30/11/2026.
+2. GitHub → repo → tab **Actions** → **CD** → **Run workflow** → chọn nhánh `main` → tick **push_only** → **Run workflow**.
 3. Run xanh nghĩa là GHCR đã có `brewlite-api:<sha>` và `brewlite-web:<sha>`. Xem ở repo → mục **Packages** bên phải trang chủ. Ghi lại `<sha>`: đó là commit đã chạy, hiện trong trang run.
 
 ### 10.2. Token GitHub để Render kéo image private
@@ -178,14 +202,14 @@ Chỉ làm các bước dưới đây nếu repo hoặc package là private (Ren
    - **Region:** Singapore.
    - **PostgreSQL Version:** 17.
 2. Chọn gói:
-   - **Free** hết hạn **30 ngày** sau khi tạo. Có thêm 14 ngày để nâng cấp, sau đó Render xóa database cùng toàn bộ dữ liệu. Nếu dùng gói Free, hãy tạo database **trong vòng 30 ngày trước buổi chấm**, hoặc nâng lên gói trả phí nhỏ nhất.
+   - **Free** hết hạn **30 ngày** sau khi tạo. Có thêm 14 ngày để nâng cấp, sau đó Render xóa database cùng toàn bộ dữ liệu. Nếu dùng gói Free, hãy tạo database **trong vòng 30 ngày trước buổi chấm**, hoặc nâng lên gói trả phí nhỏ nhất. Database hiện tại tạo ngày 30/11/2026, nên **hết hạn ngày 30/12/2026**.
 3. Sau khi tạo xong, copy **Internal Database URL** (dùng ở bước 10.4). Không dùng External URL cho API.
 
 ### 10.4. Tạo service API
 
 1. Render → **New → Web Service** → **Existing Image**:
    - **Image URL:** `ghcr.io/<owner>/brewlite-api:<sha>` (SHA từ bước 10.1).
-   - **Credential:** chọn credential ở bước 10.2.
+   - **Credential:** chỉ chọn nếu image là private (xem bước 10.2). Image public thì ô này bị mờ, cứ bỏ qua.
 2. Cấu hình service:
    - **Name:** `brewlite-api`.
    - **Region:** Singapore, cùng vùng với database thì mới dùng được URL nội bộ.
@@ -203,7 +227,7 @@ Chỉ làm các bước dưới đây nếu repo hoặc package là private (Ren
 
 1. Render → **New → Web Service** → **Existing Image**:
    - **Image URL:** `ghcr.io/<owner>/brewlite-web:<sha>`.
-   - **Credential:** chọn credential ở bước 10.2.
+   - **Credential:** như bước 10.4, chỉ cần khi image là private.
 2. Cấu hình service:
    - **Name:** `brewlite-web`.
    - **Region:** Singapore.
@@ -226,12 +250,15 @@ Image tạo ở bước 10.1 chưa biết URL của API, nên trang web lúc nà
    | `RENDER_WEB_SERVICE_ID` | ID của `brewlite-web` |
    | `API_PUBLIC_ORIGIN` | URL công khai của API ở bước 10.4.6, **không** có `/api/v1` |
 
-3. Phát hành bằng cách gắn tag:
+3. Phát hành lần đầu. Image web ở bước 10.1 chưa có URL của API, nên phải chạy CD đầy đủ một lần. Chọn **một** trong các cách:
+   - Merge một PR bất kỳ vào `main`: CI xanh thì CD tự chạy (cách dùng hằng ngày).
+   - Hoặc **Actions → CD → Run workflow** trên `main`, **không** tick `push_only`.
+   - Hoặc gắn tag (lần phát hành v1.0.0 đã làm theo cách này):
 
-   ```powershell
-   git tag v1.0.0
-   git push origin v1.0.0
-   ```
+     ```powershell
+     git tag v1.0.0
+     git push origin v1.0.0
+     ```
 
    `cd.yml` sẽ:
    1. Build lại image web, gắn `NEXT_PUBLIC_API_URL = API_PUBLIC_ORIGIN/api/v1` vào lúc build.
@@ -239,14 +266,21 @@ Image tạo ở bước 10.1 chưa biết URL của API, nên trang web lúc nà
    3. Yêu cầu Render deploy hai image đó.
    4. Gọi `/api/v1/health` tối đa 12 lần.
 
-4. Nạp dữ liệu mẫu một lần, chạy từ máy cá nhân trong `apps/api`. Dùng **External Database URL** của `brewlite-db` (Render → database → **Connect**). Chuỗi kết nối được dán vào mà không hiện lên màn hình:
+4. Nạp dữ liệu mẫu một lần, chạy từ máy cá nhân trong `apps/api` (cần `npm ci` trước). Dùng **External Database URL** của `brewlite-db` (Render → database → **Connect** → tab External), và **thêm `?sslmode=require` vào cuối**, vì kết nối từ ngoài Render bắt buộc SSL. Chạy **từng dòng một, trong cùng một tab terminal**:
 
    ```powershell
    $s = Read-Host -AsSecureString 'Render External DATABASE_URL'
+   ```
+   Khi terminal hiện dòng nhắc thì mới dán URL rồi nhấn Enter (màn hình chỉ hiện `*`). Đừng dán URL vào trong câu lệnh: `Read-Host` sẽ coi nó là lời nhắc chứ không phải giá trị nhập vào.
+
+   ```powershell
+   $s.Length          # phải lớn hơn 0
    $env:DATABASE_URL = [Net.NetworkCredential]::new('', $s).Password
-   npm run db:seed
+   npm run db:seed    # thành công: "Seed done: 30 products, 5 toppings, 11 users, 2 promotions."
    Remove-Item Env:DATABASE_URL
    ```
+
+   Lỗi `DATABASE_URL is not set` nghĩa là `$s` rỗng: chạy lại dòng `Read-Host` trong đúng tab đó. Cảnh báo `SECURITY WARNING … treated as aliases for 'verify-full'` chỉ là thông báo, không phải lỗi.
 
 5. Mở URL web, đăng nhập `admin@brewlite.vn` hoặc một khách demo, rồi đi hết luồng từ menu đến xác nhận đơn.
 6. Ghi URL web, URL API, tag và SHA vào [release-notes.md](delivery/release-notes.md) và README.

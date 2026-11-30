@@ -72,6 +72,16 @@ describe('Products API (e2e)', () => {
       price: 35000,
       imageUrl: 'http://localhost:3000/images/products/e2e.jpg',
       stock: 7,
+      // The recipe with live ingredient stock lets the web app simulate the cart.
+      recipe: [
+        {
+          ingredientId,
+          name: `e2e-ingredient-${ingredientId.slice(0, 8)}`,
+          unit: 'GRAM',
+          amount: 20,
+          ingredientStock: 140,
+        },
+      ],
     });
   });
 

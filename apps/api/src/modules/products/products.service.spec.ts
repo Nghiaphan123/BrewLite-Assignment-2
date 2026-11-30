@@ -52,7 +52,9 @@ describe('ProductsService', () => {
         price: 35000,
         imageUrl: '/images/products/2.jpg',
         // 400 g of coffee at 20 g per size S cup = 20 cups.
-        recipeItems: [{ amount: 20, ingredient: { unit: 'GRAM', stock: 400 } }],
+        recipeItems: [
+          { ingredientId: 'i1', amount: 20, ingredient: { name: 'Robusta', unit: 'GRAM', stock: 400 } },
+        ],
       },
     ]);
 
@@ -75,6 +77,7 @@ describe('ProductsService', () => {
       price: 35000,
       imageUrl: 'http://localhost:3000/images/products/2.jpg',
       stock: 20,
+      recipe: [{ ingredientId: 'i1', name: 'Robusta', unit: 'GRAM', amount: 20, ingredientStock: 400 }],
     });
     expect(result.items[0]).not.toHaveProperty('sizes');
     expect(result.items[0]).not.toHaveProperty('toppings');
@@ -103,7 +106,7 @@ describe('ProductsService', () => {
       name: 'Cà phê sữa',
       price: 29000,
       imageUrl: 'https://cdn.example.com/ca-phe-sua.jpg',
-      recipeItems: [{ amount: 1, ingredient: { unit: 'PIECE', stock: 50 } }],
+      recipeItems: [{ ingredientId: 'i9', amount: 1, ingredient: { name: 'Ly nhựa', unit: 'PIECE', stock: 50 } }],
     });
     prisma.topping.findMany.mockResolvedValue([
       { id: 't1', name: 'Kem cheese', price: 5000, stock: 12 },
@@ -118,6 +121,7 @@ describe('ProductsService', () => {
       price: 29000,
       imageUrl: 'https://cdn.example.com/ca-phe-sua.jpg',
       stock: 50,
+      recipe: [{ ingredientId: 'i9', name: 'Ly nhựa', unit: 'PIECE', amount: 1, ingredientStock: 50 }],
       sizes: ['S', 'M', 'L'],
       toppings: [
         { id: 't1', name: 'Kem cheese', price: 5000, stock: 12 },

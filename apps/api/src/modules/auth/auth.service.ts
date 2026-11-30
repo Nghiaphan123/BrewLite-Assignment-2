@@ -18,11 +18,11 @@ import {
   ForbiddenException,
   NotFoundException,
   UnauthorizedException,
-  OnModuleInit,
 } from '@nestjs/common';
 import { JwtService, type JwtSignOptions } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../../common/prisma.service.js';
+import { jwtSecret } from '../../common/jwt-secret.js';
 
 type JwtExpiry = Exclude<NonNullable<JwtSignOptions['expiresIn']>, number>;
 
@@ -44,61 +44,17 @@ export function accountBlocked(): ForbiddenException {
 }
 
 @Injectable()
-export class AuthService implements OnModuleInit {
+export class AuthService {
+  // Admin accounts come only from the seed (prisma/seed.ts) or from an admin in
+  // the database. The API never creates or promotes an admin at startup: doing
+  // it by name would turn any customer who registered as "admin" into an admin.
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
   ) { }
 
-  async onModuleInit() {
-    await this.ensureAdminAccount();
-  }
-
-  /**
-   * Ensures the requested admin account exists:
-   * name: "admin", password: "123456", role: "ADMIN"
-   */
-  async ensureAdminAccount() {
-    try {
-      const adminUser = await this.prisma.user.findFirst({
-        where: {
-          OR: [
-            { email: 'admin@brewlite.vn' },
-            { email: 'admin@brewlite.test' },
-            { name: 'admin' },
-          ],
-        },
-      });
-
-      const passwordHash = await bcrypt.hash('123456', this.bcryptRounds);
-
-      if (!adminUser) {
-        await this.prisma.user.create({
-          data: {
-            name: 'admin',
-            email: 'admin@brewlite.vn',
-            passwordHash,
-            role: 'ADMIN',
-            loyaltyPoints: 0,
-          },
-        });
-      } else if (adminUser.role !== 'ADMIN') {
-        await this.prisma.user.update({
-          where: { id: adminUser.id },
-          data: { role: 'ADMIN' },
-        });
-      }
-    } catch {
-      // If table isn't migrated yet during certain test fixtures, ignore silently.
-    }
-  }
-
   private get bcryptRounds(): number {
     return parseInt(process.env.BCRYPT_ROUNDS ?? '10', 10);
-  }
-
-  private get jwtSecret(): string {
-    return process.env.JWT_SECRET ?? 'dev-secret-change-me';
   }
 
   private get jwtExpiresIn(): JwtExpiry {
@@ -151,19 +107,11 @@ export class AuthService implements OnModuleInit {
     };
   }
 
-  async login(emailOrIdentifier: string, password: string) {
-    const normalized = emailOrIdentifier.toLowerCase().trim();
-
-    // Find by email or username/name ("admin")
-    const user = await this.prisma.user.findFirst({
-      where: {
-        OR: [
-          { email: normalized },
-          { email: `${normalized}@brewlite.vn` },
-          { email: `${normalized}@brewlite.test` },
-          { name: { equals: normalized, mode: 'insensitive' } },
-        ],
-      },
+  async login(email: string, password: string) {
+    // Email is the only login identifier: it is unique in the database, while
+    // display names are not, so a name could match someone else's account.
+    const user = await this.prisma.user.findUnique({
+      where: { email: email.toLowerCase().trim() },
     });
 
     const invalidCredentials = (): never => {
@@ -185,7 +133,7 @@ export class AuthService implements OnModuleInit {
 
     const payload = { sub: user.id, email: user.email, role: user.role };
     const accessToken = await this.jwt.signAsync(payload, {
-      secret: this.jwtSecret,
+      secret: jwtSecret(),
       expiresIn: this.jwtExpiresIn,
     });
 

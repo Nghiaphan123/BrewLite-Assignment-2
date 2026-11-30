@@ -10,14 +10,19 @@ import { JwtModule } from '@nestjs/jwt';
 import { AuthController } from './auth.controller.js';
 import { AuthService, jwtExpiresIn } from './auth.service.js';
 import { PrismaService } from '../../common/prisma.service.js';
+import { jwtSecret } from '../../common/jwt-secret.js';
 
 @Global()
 @Module({
   imports: [
-    JwtModule.register({
+    // registerAsync reads JWT_SECRET when the app starts, so a missing secret
+    // stops startup with a clear error instead of failing at import time.
+    JwtModule.registerAsync({
       global: true,
-      secret: process.env.JWT_SECRET ?? 'dev-secret-change-me',
-      signOptions: { expiresIn: jwtExpiresIn() },
+      useFactory: () => ({
+        secret: jwtSecret(),
+        signOptions: { expiresIn: jwtExpiresIn() },
+      }),
     }),
   ],
   controllers: [AuthController],

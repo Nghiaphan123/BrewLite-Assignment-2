@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as bcrypt from 'bcryptjs';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../../common/prisma.service.js';
@@ -117,5 +117,71 @@ describe('AuthService account management', () => {
       response: expect.objectContaining({ code: 'CURRENT_PASSWORD_INVALID' }),
     });
     expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('AuthService login and signing key', () => {
+  const prisma = { user: { findUnique: vi.fn(), findFirst: vi.fn() } };
+  const jwt = { signAsync: vi.fn() };
+  let service: AuthService;
+  const previousSecret = process.env.JWT_SECRET;
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    process.env.JWT_SECRET = 'unit-test-secret-with-at-least-32-chars';
+    jwt.signAsync.mockResolvedValue('signed-token');
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        AuthService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: JwtService, useValue: jwt },
+      ],
+    }).compile();
+    service = moduleRef.get(AuthService);
+  });
+
+  afterEach(() => {
+    if (previousSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previousSecret;
+  });
+
+  it('looks the account up by its unique email only, never by display name', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'user-1',
+      name: 'admin',
+      email: 'brew@example.com',
+      role: 'CUSTOMER',
+      blocked: false,
+      loyaltyPoints: 0,
+      passwordHash: await bcrypt.hash('password123', 4),
+    });
+
+    const result = await service.login('  BREW@example.com ', 'password123');
+
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({ where: { email: 'brew@example.com' } });
+    expect(prisma.user.findFirst).not.toHaveBeenCalled();
+    expect(result.accessToken).toBe('signed-token');
+    expect(result.user).not.toHaveProperty('passwordHash');
+    expect(jwt.signAsync).toHaveBeenCalledWith(
+      { sub: 'user-1', email: 'brew@example.com', role: 'CUSTOMER' },
+      expect.objectContaining({ secret: 'unit-test-secret-with-at-least-32-chars' }),
+    );
+  });
+
+  it('refuses to sign a token when JWT_SECRET is missing or too short', async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      id: 'user-1',
+      email: 'brew@example.com',
+      role: 'CUSTOMER',
+      blocked: false,
+      passwordHash: await bcrypt.hash('password123', 4),
+    });
+
+    delete process.env.JWT_SECRET;
+    await expect(service.login('brew@example.com', 'password123')).rejects.toThrow(/JWT_SECRET/);
+
+    process.env.JWT_SECRET = 'too-short';
+    await expect(service.login('brew@example.com', 'password123')).rejects.toThrow(/JWT_SECRET/);
+    expect(jwt.signAsync).not.toHaveBeenCalled();
   });
 });

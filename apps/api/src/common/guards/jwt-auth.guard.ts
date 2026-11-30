@@ -22,6 +22,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { AuthService, accountBlocked } from '../../modules/auth/auth.service.js';
+import { jwtSecret } from '../jwt-secret.js';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
@@ -48,7 +49,7 @@ export class JwtAuthGuard implements CanActivate {
     let payload: { sub: string; email: string; role?: string };
     try {
       payload = await this.jwt.verifyAsync(token, {
-        secret: process.env.JWT_SECRET ?? 'dev-secret-change-me',
+        secret: jwtSecret(),
       });
     } catch (err) {
       if (err instanceof Error && err.name === 'TokenExpiredError') {

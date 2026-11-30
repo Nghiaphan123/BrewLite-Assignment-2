@@ -148,7 +148,9 @@ Render chỉ tạo được service từ một image đã tồn tại, và các 
 
 ### 10.2. Token GitHub để Render kéo image private
 
-Image trên GHCR mặc định là private.
+Repo `BrewLite-Assignment-2` đang public, nên package GHCR liên kết với nó cũng **public**. Khi đó Render kéo image được mà không cần credential, và ô *Credential* có thể bị mờ: cứ bỏ qua bước này. Image không chứa bí mật nào, vì `DATABASE_URL` và `JWT_SECRET` chỉ nằm trong Environment của Render.
+
+Chỉ làm các bước dưới đây nếu repo hoặc package là private (Render báo `unauthorized` khi kéo image).
 
 1. GitHub → avatar → **Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token (classic)**.
 2. Đặt tên `render-ghcr-pull`, chỉ tick quyền **`read:packages`**, chọn hạn dùng, rồi **Generate token**.

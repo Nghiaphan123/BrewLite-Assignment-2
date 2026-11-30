@@ -18,7 +18,7 @@ Tài liệu ôn vấn đáp và bàn giao. Nội dung gồm: hệ thống chạy
 | Kho image | GitHub Container Registry (GHCR) | `ghcr.io/nghiaphan123/brewlite-api:<sha>`, `ghcr.io/nghiaphan123/brewlite-web:<sha>`: bản lưu của mỗi lần phát hành. Container đang chạy do Render tự build từ cùng commit. |
 | CI/CD | GitHub Actions | `.github/workflows/ci.yml`, `.github/workflows/cd.yml` |
 
-Bản phát hành đầu tiên là **v1.0.0** (commit `40d8c7c`, ngày 30/11/2026). Từ đó, mỗi PR được merge vào `main` với CI xanh sẽ tự deploy. Muốn biết production đang chạy commit nào: Render → service → commit đang Live, hoặc lần chạy mới nhất ở **Actions → CD**.
+Bản phát hành đầu tiên là **v1.0.0** (commit `40d8c7c`, ngày 30/11/2026). Bản hiện tại là **v1.2.0** (commit `24cf293`): từ bản này Render tự build cả API và web. Mỗi PR được merge vào `main` với CI xanh sẽ tự deploy. Muốn biết production đang chạy commit nào: Render → service → commit đang Live, hoặc lần chạy mới nhất ở **Actions → CD**.
 
 ### Bản deploy (production) và bản chạy trên máy (local)
 
@@ -238,7 +238,7 @@ sequenceDiagram
 sequenceDiagram
     autonumber
     actor K as Khách
-    participant W as brewlite-web (Render)
+    participant W as brewlite-web-build (Render)
     participant B as Trình duyệt (JS của web)
     participant A as brewlite-api-build
     participant D as PostgreSQL

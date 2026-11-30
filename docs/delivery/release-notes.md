@@ -1,9 +1,23 @@
 # Release notes
 
-**Status:** v1.0.0 released to production on Render (2026-11-30).  
+**Status:** v1.2.0 released to production on Render (2026-11-30).  
 **Related:** [ADR 0007](../architecture/adr/0007-hosting-platform.md), [deployment guide](../deployment.md), [CI evidence](ci-evidence.md)
 
 This file records real releases only. Do not add a fake version here to satisfy the handover checklist.
+
+## v1.2.0 — 2026-11-30
+
+- Commit SHA: `24cf2933c8b56b45ff061415b718110ab3c81e0a` (merge of pull request #8 into `main`)
+- Release images on GHCR: `ghcr.io/nghiaphan123/brewlite-api:24cf2933c8b56b45ff061415b718110ab3c81e0a`, `ghcr.io/nghiaphan123/brewlite-web:24cf2933c8b56b45ff061415b718110ab3c81e0a`
+- Running services: `brewlite-api-build` and `brewlite-web-build`, built by Render from the same commit.
+- Web URL: https://brewlite-web-build.onrender.com
+- API URL: https://brewlite-api-build.onrender.com/api/v1
+- Health URL: https://brewlite-api-build.onrender.com/api/v1/health → `200 {"status":"ok","version":"v1"}`
+- Pipeline: `CI` then `CD` run [46453229217](https://github.com/Nghiaphan123/BrewLite-Assignment-2/actions/runs/46453229217) on the merge commit: images pushed, API and web deploys `live` about one minute after the request, health check passed on the first attempt.
+- Checked after release: `/login` returns `200`; `GET /products` returns 30 items with images on the web origin; CORS preflight from the web origin returns `204` with `access-control-allow-origin`, a foreign origin gets none.
+- Migration: none pending. Database: the same `brewlite-db` as v1.0.0, data kept.
+- Rollback: Render rollback on each service, or redeploy an older commit with a `v*` tag.
+- What changed: Render builds the API and web from the repository; `cd.yml` waits until both deploys are live (a failed web deploy now fails the run); `push_only` removed. See the production change below.
 
 ## v1.0.0 — 2026-11-30
 

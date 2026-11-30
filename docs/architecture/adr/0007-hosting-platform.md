@@ -25,12 +25,12 @@ This ADR chooses the platform. It does not claim that a production URL, a GitHub
 
 ## Decision
 
-Production runs on **Render**, in one Render account, with three services:
+Production runs on **Render**, in one Render account, with three services (names as of v1.2.0; until 2026-11-30 the two web services were the image-backed `brewlite-web` and `brewlite-api`, see the update below):
 
-| Service | Render type | Image | Public? |
+| Service | Render type | Source | Public? |
 | --- | --- | --- | --- |
-| `brewlite-web` | Web Service | `ghcr.io/<github-owner>/brewlite-web:<commit-sha>` built from `apps/web/Dockerfile` | Yes. HTTPS. |
-| `brewlite-api` | Web Service | `ghcr.io/<github-owner>/brewlite-api:<commit-sha>` built from `apps/api/Dockerfile` | Yes. HTTPS. The browser calls it directly. |
+| `brewlite-web-build` | Web Service (Docker) | Built by Render from `apps/web/Dockerfile` at the released commit. Release image: `ghcr.io/<github-owner>/brewlite-web:<commit-sha>` | Yes. HTTPS. |
+| `brewlite-api-build` | Web Service (Docker) | Built by Render from `apps/api/Dockerfile` at the released commit. Release image: `ghcr.io/<github-owner>/brewlite-api:<commit-sha>` | Yes. HTTPS. The browser calls it directly. |
 | `brewlite-db` | Render PostgreSQL | Managed by Render | No. Internal connection string only. The external connection string is not used by the app and is not shared. |
 
 Rules that follow:

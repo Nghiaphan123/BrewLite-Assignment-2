@@ -1,5 +1,5 @@
 @startuml deployment-production
-title Production on Render (Assignment 2, Task 3.2)\nLive since v1.0.0 (2026-11-30), Singapore.
+title Production on Render (Assignment 2, Task 3.2)\nLive since v1.0.0; Render builds both services since v1.2.0 (2026-11-30), Singapore.
 left to right direction
 skinparam shadowing false
 skinparam backgroundColor #FFFFFF
@@ -18,14 +18,14 @@ node "Developer machine\n<<local>>" as laptop {
 node "GitHub\n<<CI>>" as github {
   artifact "Repository" as repo
   artifact "Actions\n<<in use>>\nlint, test, build" as actions
-  artifact "GHCR\nimage tag = commit SHA" as ghcr
+  artifact "GHCR\nrelease images\ntag = commit SHA" as ghcr
 }
 
 cloud "Render\n<<production>>" as render {
-  node "Web Service\nbrewlite-web" as websvc {
+  node "Web Service\nbrewlite-web-build\nDocker, built by Render" as websvc {
     artifact "Next.js container\nport 3000\nHTTPS" as web
   }
-  node "Web Service\nbrewlite-api" as apisvc {
+  node "Web Service\nbrewlite-api-build\nDocker, built by Render" as apisvc {
     artifact "NestJS container\nport 3001\nHTTPS" as api
     artifact "Payment mock\nin-process" as pay
   }
@@ -38,14 +38,14 @@ browser --> web : HTTPS
 browser --> api : HTTPS\nAuthorization: Bearer JWT\nCORS
 api --> pay : in process\nno third host
 api --> db : internal TLS\nDATABASE_URL\nno public port
-web ..> api : NEXT_PUBLIC_API_URL\nbaked into the web image
+web ..> api : NEXT_PUBLIC_API_URL\nbaked in at build time
 
 repo --> actions : push / tag
 actions --> ghcr : push\nbrewlite-web:<sha>\nbrewlite-api:<sha>
-websvc --> ghcr : pull image
-apisvc --> ghcr : pull image
-actions --> apisvc : deploy SHA\n<<in use>>
-actions --> websvc : deploy SHA\n<<in use>>
+websvc --> repo : clone and build\nat commit SHA
+apisvc --> repo : clone and build\nat commit SHA
+actions --> apisvc : deploy commitId\n<<in use>>
+actions --> websvc : deploy commitId\n<<in use>>
 actions ..> api : smoke\nGET /api/v1/health\n<<in use>>
 
 compose --> localdb : private Compose network
@@ -53,7 +53,7 @@ compose --> localdb : private Compose network
 note bottom of db
   Production database is not published.
   Secrets stay in Render, not in git or CI logs.
-  Rollback = deploy the previous SHA tag.
+  Rollback = Render rollback to the previous deploy.
 end note
 
 note bottom of laptop
@@ -63,7 +63,7 @@ end note
 
 note bottom of api
   Health path is GET /api/v1/health.
-  Live: brewlite-api-qana.onrender.com
+  Live: brewlite-api-build.onrender.com
 end note
 
 @enduml

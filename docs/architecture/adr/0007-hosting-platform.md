@@ -47,6 +47,8 @@ Rules that follow:
 
 The production URL is assigned when the Render services are created. Until then, documents say `https://<web-service>.onrender.com` and `https://<api-service>.onrender.com` rather than inventing a live address.
 
+**Update 2026-11-30, release trigger:** `main` is protected (pull request required; the three CI checks must pass; admins included; no force-push). `cd.yml` now runs automatically when the `CI` workflow succeeds on a push to `main` (`workflow_run`), and it builds the exact commit CI tested. A merged pull request therefore deploys without a manual step (continuous deployment). A `v*` tag and a manual run still work, for marking a version or redeploying an older commit.
+
 **Update 2026-11-30:** the services exist and v1.0.0 is live: web `https://brewlite-web-nzn9.onrender.com`, API `https://brewlite-api-qana.onrender.com/api/v1`, region Singapore, free instances. See [release notes](../../delivery/release-notes.md).
 
 ## Consequences

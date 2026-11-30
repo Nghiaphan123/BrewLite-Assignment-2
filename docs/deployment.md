@@ -8,9 +8,9 @@ Mục 1–8 mô tả việc triển khai Docker Compose cục bộ cho phát tri
 
 | | **Production (Render)** | Local (Docker trên máy bạn) |
 |---|---|---|
-| Web | **https://brewlite-web-nzn9.onrender.com** | `http://localhost:3000` |
-| API | **https://brewlite-api-qana.onrender.com/api/v1** | `http://localhost:3001/api/v1` |
-| Health check | **https://brewlite-api-qana.onrender.com/api/v1/health** | `http://localhost:3001/api/v1/health` |
+| Web | **https://brewlite-web-build.onrender.com** | `http://localhost:3000` |
+| API | **https://brewlite-api-build.onrender.com/api/v1** | `http://localhost:3001/api/v1` |
+| Health check | **https://brewlite-api-build.onrender.com/api/v1/health** | `http://localhost:3001/api/v1/health` |
 | Database | `brewlite-db` trên Render (PostgreSQL 17, Singapore) | PostgreSQL trong Docker (`db`, volume `db-data`) |
 | Ai truy cập được | Bất kỳ ai có Internet | Chỉ máy đang chạy `docker compose up` |
 | Cập nhật khi nào | Tự động khi merge PR vào `main` và CI xanh (mục 10) | Khi bạn chạy `docker compose up --build -d` |
@@ -152,49 +152,30 @@ Mục 1–8 chỉ nhắm đến phát triển cục bộ và demo học thuật.
 
 ## 10. Triển khai production trên Render (web, API, PostgreSQL)
 
-Cả ba thành phần chạy trên **một tài khoản Render**. GitHub Actions ([`cd.yml`](../.github/workflows/cd.yml)) build image, đẩy lên GHCR với tag là SHA của commit, rồi yêu cầu Render chạy image đó.
+Cả ba thành phần chạy trên **một tài khoản Render**, region Singapore, gói Free. Với mỗi commit được phát hành, GitHub Actions ([`cd.yml`](../.github/workflows/cd.yml)):
 
-| Thành phần | Loại trên Render | Image |
+1. Build image API và web, đẩy lên **GHCR** với tag là SHA của commit. Đây là bản lưu trữ của mỗi lần phát hành (đề yêu cầu đẩy image lên registry và gắn tag theo SHA).
+2. Yêu cầu Render **build và deploy đúng commit đó** (`commitId`) cho cả hai service. Render tự build từ Dockerfile trong repo public này.
+3. Chờ đến khi cả hai lần deploy trên Render ở trạng thái `live`, rồi gọi `/api/v1/health`.
+
+| Thành phần | Loại trên Render | Nguồn |
 | --- | --- | --- |
-| `brewlite-db` | PostgreSQL | Do Render quản lý; chỉ dùng URL nội bộ |
-| `brewlite-api` | Web Service | `ghcr.io/<owner>/brewlite-api:<sha>` |
-| `brewlite-web` | Web Service | `ghcr.io/<owner>/brewlite-web:<sha>` |
+| `brewlite-db` | PostgreSQL 17 | Do Render quản lý; API chỉ dùng URL nội bộ |
+| `brewlite-api-build` | Web Service (Public Git Repository, Docker) | Repo này, thư mục `apps/api` |
+| `brewlite-web-build` | Web Service (Public Git Repository, Docker) | Repo này, thư mục `apps/web` |
 
-`<owner>` là tên tài khoản hoặc tổ chức GitHub chứa repo, viết thường (ví dụ `nghiaphan123`).
+Vì sao Render tự build thay vì chạy image từ GHCR: ngày 30/11/2026, các service dạng image (`brewlite-api`, `brewlite-web`) nhiều lần không khởi động được image mới trên Render, trong khi cùng image đó chạy bình thường trên máy. Chi tiết ở §10.6.
 
-**Quy trình phát hành hằng ngày** (sau khi đã cài đặt xong 10.1–10.6):
+**Quy trình phát hành hằng ngày** (sau khi đã cài đặt xong 10.1–10.5):
 
 1. Tạo nhánh mới, sửa code, mở **Pull Request** vào `main`.
 2. CI chạy trên PR. Nhánh `main` được bảo vệ: cả 3 check (`API install, lint, test, build`, `Web install, lint, test, build`, `Browser E2E`) phải xanh thì nút Merge mới mở. Không ai push thẳng lên `main` được, kể cả admin.
-3. **Merge PR.** CI chạy lại trên `main`. Nếu xanh, `cd.yml` **tự chạy** (`workflow_run`), build đúng commit vừa được test, deploy lên Render rồi chạy smoke test.
-4. Khoảng 3–5 phút sau, onrender.com chạy bản mới. Xem tiến trình ở tab **Actions → CD**.
+3. **Merge PR.** CI chạy lại trên `main`. Nếu xanh, `cd.yml` **tự chạy** (`workflow_run`) cho đúng commit vừa được test.
+4. Khoảng 8–12 phút sau, onrender.com chạy bản mới. Xem tiến trình ở tab **Actions → CD**. Run xanh nghĩa là cả API và web đã `live` và health check đạt.
 
 Gắn tag `v*` vẫn dùng được để đánh dấu một phiên bản, hoặc để **deploy lại một commit cũ** khi cần rollback.
 
-### 10.1. Đẩy image lần đầu (bắt buộc trước khi tạo service)
-
-Render chỉ tạo được service từ một image đã tồn tại, và các lần deploy sau chỉ được đổi tag. Vì vậy phải có image trên GHCR trước.
-
-1. `cd.yml` phải có trên `main`. `main` được bảo vệ, nên mọi thay đổi phải đi qua PR. Với repo hiện tại, bước này đã làm xong ngày 30/11/2026.
-2. GitHub → repo → tab **Actions** → **CD** → **Run workflow** → chọn nhánh `main` → tick **push_only** → **Run workflow**.
-3. Run xanh nghĩa là GHCR đã có `brewlite-api:<sha>` và `brewlite-web:<sha>`. Xem ở repo → mục **Packages** bên phải trang chủ. Ghi lại `<sha>`: đó là commit đã chạy, hiện trong trang run.
-
-### 10.2. Token GitHub để Render kéo image private
-
-Repo `BrewLite-Assignment-2` đang public, nên package GHCR liên kết với nó cũng **public**. Khi đó Render kéo image được mà không cần credential, và ô *Credential* có thể bị mờ: cứ bỏ qua bước này. Image không chứa bí mật nào, vì `DATABASE_URL` và `JWT_SECRET` chỉ nằm trong Environment của Render.
-
-Chỉ làm các bước dưới đây nếu repo hoặc package là private (Render báo `unauthorized` khi kéo image).
-
-1. GitHub → avatar → **Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token (classic)**.
-2. Đặt tên `render-ghcr-pull`, chỉ tick quyền **`read:packages`**, chọn hạn dùng, rồi **Generate token**.
-3. Render → **Workspace Settings → Container Registry Credentials → Add credential**:
-   - **Registry:** GitHub.
-   - **Username:** tên GitHub của bạn.
-   - **Personal Access Token:** dán token vừa tạo.
-
-   Token chỉ hiện một lần: dán thẳng vào Render, không lưu vào file hay chat.
-
-### 10.3. Tạo database
+### 10.1. Tạo database
 
 1. Render → **New → Postgres**:
    - **Name:** `brewlite-db`.
@@ -203,56 +184,60 @@ Chỉ làm các bước dưới đây nếu repo hoặc package là private (Ren
    - **PostgreSQL Version:** 17.
 2. Chọn gói:
    - **Free** hết hạn **30 ngày** sau khi tạo. Có thêm 14 ngày để nâng cấp, sau đó Render xóa database cùng toàn bộ dữ liệu. Nếu dùng gói Free, hãy tạo database **trong vòng 30 ngày trước buổi chấm**, hoặc nâng lên gói trả phí nhỏ nhất. Database hiện tại tạo ngày 30/11/2026, nên **hết hạn ngày 30/12/2026**.
-3. Sau khi tạo xong, copy **Internal Database URL** (dùng ở bước 10.4). Không dùng External URL cho API.
+3. Sau khi tạo xong, copy **Internal Database URL** (dùng ở bước 10.2). Không dùng External URL cho API.
 
-### 10.4. Tạo service API
+### 10.2. Tạo service API (Render tự build từ repo)
 
-1. Render → **New → Web Service** → **Existing Image**:
-   - **Image URL:** `ghcr.io/<owner>/brewlite-api:<sha>` (SHA từ bước 10.1).
-   - **Credential:** chỉ chọn nếu image là private (xem bước 10.2). Image public thì ô này bị mờ, cứ bỏ qua.
-2. Cấu hình service:
-   - **Name:** `brewlite-api`.
-   - **Region:** Singapore, cùng vùng với database thì mới dùng được URL nội bộ.
-   - **Instance type:** Free hoặc trả phí.
+1. Render → **New → Web Service** → tab **Public Git Repository** → dán `https://github.com/<owner>/BrewLite-Assignment-2` → **Connect**. Repo public nên không cần cấp quyền GitHub cho Render.
+2. Cấu hình:
+   - **Name:** `brewlite-api-build`.
+   - **Language:** Docker. **Branch:** `main`. **Region:** Singapore, cùng vùng với database thì mới dùng được URL nội bộ.
+   - **Root Directory:** `apps/api`. **Dockerfile Path:** `./Dockerfile` (form tự ghép thành `apps/api/./Dockerfile`).
+   - **Instance type:** Free ($0). Form mặc định chọn gói $7, nhớ đổi.
 3. **Environment Variables:**
-   - `DATABASE_URL`: Internal Database URL ở bước 10.3.
-   - `JWT_SECRET`: chuỗi ngẫu nhiên **từ 32 ký tự trở lên**. API từ chối khởi động nếu thiếu hoặc ngắn hơn.
+   - `DATABASE_URL`: Internal Database URL ở bước 10.1.
+   - `JWT_SECRET`: chuỗi ngẫu nhiên **từ 32 ký tự trở lên** (nút **Generate** của Render là đủ). API từ chối khởi động nếu thiếu hoặc ngắn hơn.
    - `PAYMENT_MOCK_MODE`: `success`.
-   - `CORS_ORIGIN` và `WEB_ORIGIN`: tạm để trống, điền ở bước 10.6.
-4. **Advanced → Health Check Path:** `/api/v1/health`.
-5. **Deploy Web Service.** Lúc khởi động, container tự chạy `prisma migrate deploy` để tạo bảng, rồi mới chạy API.
-6. Ghi lại URL công khai của API, dạng `https://brewlite-api-xxxx.onrender.com`. Mở `<URL>/api/v1/health` để kiểm tra: kết quả phải là `{"status":"ok","version":"v1"}`.
+   - `CORS_ORIGIN` và `WEB_ORIGIN`: URL web (bước 10.3). Nếu chưa có, tạm để trống rồi điền sau.
+4. **Advanced:**
+   - **Health Check Path:** `/api/v1/health`.
+   - **Auto-Deploy:** **Off**. Chỉ `cd.yml` được deploy, sau khi CI xanh.
+5. **Deploy web service.** Render clone repo, build image (khoảng 1–2 phút), rồi chạy container. Container tự chạy `prisma migrate deploy` để tạo bảng, rồi mới chạy API.
+6. Ghi lại URL công khai của API, dạng `https://brewlite-api-build.onrender.com`. Mở `<URL>/api/v1/health` để kiểm tra: kết quả phải là `{"status":"ok","version":"v1"}`.
 
-### 10.5. Tạo service web
+### 10.3. Tạo service web (Render tự build từ repo)
 
-1. Render → **New → Web Service** → **Existing Image**:
-   - **Image URL:** `ghcr.io/<owner>/brewlite-web:<sha>`.
-   - **Credential:** như bước 10.4, chỉ cần khi image là private.
-2. Cấu hình service:
-   - **Name:** `brewlite-web`.
-   - **Region:** Singapore.
-3. Không cần biến môi trường nào. URL của API được gắn vào image lúc build (bước 10.6).
-4. **Deploy Web Service**, rồi ghi lại URL web, dạng `https://brewlite-web-xxxx.onrender.com`.
+1. Như bước 10.2.1: **New → Web Service → Public Git Repository**, cùng repo.
+2. Cấu hình:
+   - **Name:** `brewlite-web-build`.
+   - **Language:** Docker. **Branch:** `main`. **Region:** Singapore.
+   - **Root Directory:** `apps/web`. **Dockerfile Path:** `./Dockerfile`.
+   - **Instance type:** Free ($0).
+3. **Environment Variables:** `NEXT_PUBLIC_API_URL` = URL API ở bước 10.2.6 **kèm** `/api/v1`, ví dụ `https://brewlite-api-build.onrender.com/api/v1`. Render tự chuyển biến môi trường thành build argument của `docker build`, nên Next.js gắn được URL này vào JavaScript lúc build. Phải đặt biến **trước** lần build đầu, nếu không web sẽ gọi `http://localhost:3001`. Đổi biến này sau đó thì chọn **Save, rebuild, and deploy**.
+4. **Advanced → Auto-Deploy:** **Off**.
+5. **Deploy web service** (build khoảng 1,5 phút). Ghi lại URL web, dạng `https://brewlite-web-build.onrender.com`.
 
-Image tạo ở bước 10.1 chưa biết URL của API, nên trang web lúc này **chưa gọi được API**. Bước 10.6 sẽ sửa.
+### 10.4. Nối web với API, thêm secrets
 
-### 10.6. Nối web với API, thêm secrets, phát hành
-
-1. Trên `brewlite-api`, mục **Environment**: đặt **cả hai** biến bằng URL web ở bước 10.5.4, không có dấu `/` ở cuối:
-   - `CORS_ORIGIN`: cho phép trình duyệt từ web gọi API.
+1. Trên `brewlite-api-build`, mục **Environment**: đặt **cả hai** biến bằng URL web ở bước 10.3.5, không có dấu `/` ở cuối:
+   - `CORS_ORIGIN`: cho phép trình duyệt từ web gọi API. Nhận nhiều origin, cách nhau bằng dấu phẩy.
    - `WEB_ORIGIN`: API ghép biến này vào trước đường dẫn ảnh (`/images/products/1.jpg`) khi trả dữ liệu món ([`toAbsoluteImageUrl`](../apps/api/src/modules/products/products.service.ts)). Thiếu biến này thì API trả ảnh dạng `http://localhost:3000/...` và trên production ảnh không hiện.
-2. GitHub → repo → **Settings → Secrets and variables → Actions → New repository secret**, tạo 4 secret:
+
+   Gói Free không có zero-downtime: lưu biến làm API khởi động lại, mất khoảng 1 phút.
+2. GitHub → repo → **Settings → Secrets and variables → Actions**, tạo hoặc sửa 4 secret:
 
    | Tên | Giá trị |
    | --- | --- |
    | `RENDER_API_KEY` | Render → Account Settings → **API Keys** → Create API Key |
-   | `RENDER_API_SERVICE_ID` | ID của `brewlite-api` (dạng `srv-…`, nằm trong URL dashboard của service) |
-   | `RENDER_WEB_SERVICE_ID` | ID của `brewlite-web` |
-   | `API_PUBLIC_ORIGIN` | URL công khai của API ở bước 10.4.6, **không** có `/api/v1` |
+   | `RENDER_API_SERVICE_ID` | ID của `brewlite-api-build` (dạng `srv-…`, nằm trong URL dashboard của service) |
+   | `RENDER_WEB_SERVICE_ID` | ID của `brewlite-web-build` |
+   | `API_PUBLIC_ORIGIN` | URL công khai của API ở bước 10.2.6, **không** có `/api/v1` |
 
-3. Phát hành lần đầu. Image web ở bước 10.1 chưa có URL của API, nên phải chạy CD đầy đủ một lần. Chọn **một** trong các cách:
+### 10.5. Phát hành và nạp dữ liệu
+
+1. Chạy CD đầy đủ một lần. Chọn **một** trong các cách:
    - Merge một PR bất kỳ vào `main`: CI xanh thì CD tự chạy (cách dùng hằng ngày).
-   - Hoặc **Actions → CD → Run workflow** trên `main`, **không** tick `push_only`.
+   - Hoặc **Actions → CD → Run workflow** trên `main`.
    - Hoặc gắn tag (lần phát hành v1.0.0 đã làm theo cách này):
 
      ```powershell
@@ -261,12 +246,12 @@ Image tạo ở bước 10.1 chưa biết URL của API, nên trang web lúc nà
      ```
 
    `cd.yml` sẽ:
-   1. Build lại image web, gắn `NEXT_PUBLIC_API_URL = API_PUBLIC_ORIGIN/api/v1` vào lúc build.
-   2. Đẩy cả hai image lên GHCR.
-   3. Yêu cầu Render deploy hai image đó.
+   1. Build image API và web, đẩy lên GHCR với tag là SHA.
+   2. Yêu cầu Render build và deploy API rồi web, tại đúng commit đó (`commitId`).
+   3. Hỏi Render trạng thái hai lần deploy, mỗi service tối đa 30 phút. Một trong hai lỗi thì run CD đỏ, và Render vẫn giữ bản cũ của service đó.
    4. Gọi `/api/v1/health` tối đa 12 lần.
 
-4. Nạp dữ liệu mẫu một lần, chạy từ máy cá nhân trong `apps/api` (cần `npm ci` trước). Dùng **External Database URL** của `brewlite-db` (Render → database → **Connect** → tab External), và **thêm `?sslmode=require` vào cuối**, vì kết nối từ ngoài Render bắt buộc SSL. Chạy **từng dòng một, trong cùng một tab terminal**:
+2. Nạp dữ liệu mẫu một lần, chạy từ máy cá nhân trong `apps/api` (cần `npm ci` trước). Dùng **External Database URL** của `brewlite-db` (Render → database → **Connect** → tab External), và **thêm `?sslmode=require` vào cuối**, vì kết nối từ ngoài Render bắt buộc SSL. Chạy **từng dòng một, trong cùng một tab terminal**:
 
    ```powershell
    $s = Read-Host -AsSecureString 'Render External DATABASE_URL'
@@ -282,18 +267,25 @@ Image tạo ở bước 10.1 chưa biết URL của API, nên trang web lúc nà
 
    Lỗi `DATABASE_URL is not set` nghĩa là `$s` rỗng: chạy lại dòng `Read-Host` trong đúng tab đó. Cảnh báo `SECURITY WARNING … treated as aliases for 'verify-full'` chỉ là thông báo, không phải lỗi.
 
-5. Mở URL web, đăng nhập `admin@brewlite.vn` hoặc một khách demo, rồi đi hết luồng từ menu đến xác nhận đơn.
-6. Ghi URL web, URL API, tag và SHA vào [release-notes.md](delivery/release-notes.md) và README.
+3. Mở URL web, đăng nhập `admin@brewlite.vn` hoặc một khách demo, rồi đi hết luồng từ menu đến xác nhận đơn.
+4. Ghi URL web, URL API, tag và SHA vào [release-notes.md](delivery/release-notes.md) và README.
 
-### 10.7. Rollback và xử lý sự cố
+### 10.6. Rollback và xử lý sự cố
 
-- **Rollback:** Render → service → **Manual Deploy → Deploy an existing image**, rồi nhập tag SHA trước đó. Cũng có thể gắn tag `v*` vào commit cũ, hoặc tạo PR revert rồi merge (CD sẽ tự deploy bản đã revert). Migration đã chạy thì không bị đảo ngược.
+- **Rollback:**
+  - Render → service (`brewlite-api-build` hoặc `brewlite-web-build`) → **Deploys** → bấm **Rollback** ở bản chạy tốt trước đó. Hoặc **Manual Deploy → Deploy a specific commit**.
+  - Hoặc gắn tag `v*` vào commit cũ, hay tạo PR revert rồi merge (CD sẽ tự deploy bản đã revert).
+  - Migration đã chạy thì không bị đảo ngược. Migration mới phải tương thích ngược.
 - **Merge xong nhưng CD không chạy:** CI trên `main` bị đỏ (CD chỉ chạy khi CI xanh), hoặc thay đổi trigger trong `cd.yml` chưa nằm trên `main` (GitHub chỉ chạy `workflow_run` từ bản file trên nhánh mặc định).
-- **`Missing GitHub secret: …`:** thiếu secret ở bước 10.6.2. Thêm xong, mở run → **Re-run jobs**.
-- **Render báo không kéo được image (`unauthorized`):** credential ở bước 10.2 sai, hoặc token thiếu quyền `read:packages` hay đã hết hạn.
-- **Deploy báo lỗi `imageUrl`:** chỉ tag được phép khác. Host, owner và tên image phải giống hệt image lúc tạo service.
+- **`Missing GitHub secret: …`:** thiếu secret ở bước 10.4.2. Thêm xong, mở run → **Re-run jobs**.
+- **CD đỏ ở bước chờ deploy, báo `build_failed`:** Render build lỗi. Xem log build ở Render → service → **Deploys** → lần deploy đó.
 - **API không lên, log báo `JWT_SECRET must be set…`:** `JWT_SECRET` thiếu hoặc ngắn hơn 32 ký tự.
 - **API không lên, log báo lỗi migrate hoặc `P1001`:** `DATABASE_URL` sai, hoặc database khác vùng với API (khi đó URL nội bộ không dùng được).
-- **Menu hiện chữ nhưng không hiện ảnh món:** thiếu `WEB_ORIGIN` trên `brewlite-api` (API trả ảnh dạng `http://localhost:3000/...`). Đặt `WEB_ORIGIN` = URL web rồi lưu; không cần deploy lại web.
-- **Web mở được nhưng báo lỗi mạng hoặc CORS:** `CORS_ORIGIN` khác URL web, hoặc image web được build khi `API_PUBLIC_ORIGIN` chưa đúng. Sửa secret rồi deploy lại (gắn tag mới, hoặc chạy tay **Actions → CD → Run workflow** trên `main`).
-- **Lần mở đầu tiên rất chậm:** service gói free ngủ sau một thời gian không có truy cập. Trước buổi demo, mở URL web và `/api/v1/health` trước vài phút.
+- **Menu hiện chữ nhưng không hiện ảnh món:** thiếu `WEB_ORIGIN` trên API (API trả ảnh dạng `http://localhost:3000/...`). Đặt `WEB_ORIGIN` = URL web rồi lưu; không cần deploy lại web.
+- **Web mở được nhưng báo lỗi mạng hoặc CORS:** `CORS_ORIGIN` trên API không có URL web, hoặc `NEXT_PUBLIC_API_URL` trên `brewlite-web-build` sai. Sửa biến; với web phải chọn **Save, rebuild, and deploy** vì URL được gắn lúc build.
+- **Lần mở đầu tiên rất chậm:** service gói Free ngủ sau một thời gian không có truy cập. Trước buổi demo, mở URL web và `/api/v1/health` trước vài phút.
+- **Sự cố ngày 30/11/2026, service dạng image không khởi động được:**
+  - Triệu chứng: sau PR #6 và #7, service web dạng image (`brewlite-web`) deploy 4 lần liên tiếp đều "Timed out" sau 15 phút, một lần báo "Image pull failed". Container được tạo nhưng Next.js không in ra dòng log nào, rồi Render báo "no open ports detected". Service API dạng image (`brewlite-api`) cũng bị y hệt: hai lần deploy `a7e25a5`, và một lần sau khi đổi biến môi trường, dù cùng image đó trước và sau vẫn chạy được.
+  - Đã kiểm tra: cùng image đó chạy bình thường trên máy (HTTP 200 sau khoảng 20 giây, giới hạn 512 MB và 0,1 CPU); cấu hình chạy (lệnh, biến môi trường, cổng) của image lỗi và image tốt giống hệt nhau; mọi layer trên GHCR đều tải được. Postman collection của PR #7 không nằm trong thư mục build của web (`apps/web`).
+  - Kết luận: lỗi nằm ở khâu Render khởi động service chạy từ image kéo về, lúc được lúc không, không nằm ở code. Gói Free không có zero-downtime, nên mỗi lần khởi động lỗi là một lần sập.
+  - Cách sửa: tạo `brewlite-api-build` và `brewlite-web-build` cho Render tự build từ repo (bước 10.2–10.3). `cd.yml` deploy theo `commitId` và chờ cả hai service `live`. Trước đó smoke test chỉ gọi API, nên CD vẫn báo xanh dù web deploy lỗi. Hai service cũ `brewlite-api` và `brewlite-web` không còn được dùng.

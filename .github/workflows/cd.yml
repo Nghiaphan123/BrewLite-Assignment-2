@@ -6,9 +6,18 @@
 #   reaches it only by merging a pull request whose CI is green, so "merge" means
 #   "deploy". CI runs again on main and a red run deploys nothing.
 # - On a version tag v* (manual release, or redeploying an older commit to roll back).
-# - By hand (workflow_dispatch). With "push_only" ticked it only builds and pushes
-#   the images (first-time setup: Render creates an image-backed service only
-#   from an image that already exists; docs/deployment.md §10.1).
+# - By hand (workflow_dispatch), to redeploy the commit it is run on.
+#
+# What it does, for the commit RELEASE_SHA:
+# 1. Builds the API and web images and pushes them to GHCR, tagged with the
+#    commit SHA. This is the registry record of every release.
+# 2. Asks Render to build and deploy the same commit on both services. Render
+#    builds them itself from this public repository (Docker runtime; root
+#    directories apps/api and apps/web; auto-deploy off on Render, so only this
+#    workflow deploys). The services used to run the GHCR images directly, but on
+#    2026-11-30 Render repeatedly failed to start new image-backed instances while
+#    the same images ran locally (docs/deployment.md §10.6).
+# 3. Waits until both Render deploys are live, then checks /api/v1/health.
 #
 # GitHub runs a workflow_run workflow from the copy of this file on main, so a
 # change to this trigger takes effect once it is merged.
@@ -22,11 +31,6 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
-    inputs:
-      push_only:
-        description: 'Only build and push the images to GHCR (first-time setup, no Render deploy)'
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -39,31 +43,26 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io
-  # The commit to build and deploy: for workflow_run, the commit CI just tested
+  # The commit to deploy: for workflow_run, the commit CI just tested
   # (main may have moved since); otherwise the tag or dispatched commit.
   RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
   deploy:
-    name: Build, push, deploy, smoke
+    name: Push images, deploy to Render, wait, smoke
     # From CI: deploy only a green run triggered by a push to main, never a pull request.
     if: >-
       github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
+    env:
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      RENDER_API_SERVICE_ID: ${{ secrets.RENDER_API_SERVICE_ID }}
+      RENDER_WEB_SERVICE_ID: ${{ secrets.RENDER_WEB_SERVICE_ID }}
+      API_PUBLIC_ORIGIN: ${{ secrets.API_PUBLIC_ORIGIN }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.RELEASE_SHA }}
-
       - name: Require deploy secrets
-        if: ${{ !inputs.push_only }}
-        env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-          RENDER_API_SERVICE_ID: ${{ secrets.RENDER_API_SERVICE_ID }}
-          RENDER_WEB_SERVICE_ID: ${{ secrets.RENDER_WEB_SERVICE_ID }}
-          API_PUBLIC_ORIGIN: ${{ secrets.API_PUBLIC_ORIGIN }}
         run: |
           missing=0
           for name in RENDER_API_KEY RENDER_API_SERVICE_ID RENDER_WEB_SERVICE_ID API_PUBLIC_ORIGIN; do
@@ -76,6 +75,11 @@ jobs:
             echo "Refusing to deploy. Add the secrets, then rerun. Do not invent a production URL."
             exit 1
           fi
+          echo "Release commit: ${RELEASE_SHA} (trigger: ${{ github.event_name }})"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
 
       - name: Image names
         id: images
@@ -83,7 +87,6 @@ jobs:
           owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           echo "api=${{ env.REGISTRY }}/${owner}/brewlite-api:${RELEASE_SHA}" >> "$GITHUB_OUTPUT"
           echo "web=${{ env.REGISTRY }}/${owner}/brewlite-web:${RELEASE_SHA}" >> "$GITHUB_OUTPUT"
-          echo "Release commit: ${RELEASE_SHA} (trigger: ${{ github.event_name }})"
 
       - uses: docker/login-action@v3
         with:
@@ -105,42 +108,62 @@ jobs:
           build-args: |
             NEXT_PUBLIC_API_URL=${{ secrets.API_PUBLIC_ORIGIN }}/api/v1
 
-      - name: Deploy API image
-        if: ${{ !inputs.push_only }}
-        env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-          SERVICE_ID: ${{ secrets.RENDER_API_SERVICE_ID }}
-          IMAGE: ${{ steps.images.outputs.api }}
+      # Render clones the repository at RELEASE_SHA and builds apps/api/Dockerfile.
+      # The container runs `prisma migrate deploy` before the API starts.
+      - name: Deploy API (Render builds the commit)
         run: |
           curl --fail-with-body --silent --show-error \
             --request POST \
-            --url "https://api.render.com/v1/services/${SERVICE_ID}/deploys" \
+            --url "https://api.render.com/v1/services/${RENDER_API_SERVICE_ID}/deploys" \
             --header "Authorization: Bearer ${RENDER_API_KEY}" \
             --header "Content-Type: application/json" \
-            --data "{\"imageUrl\":\"${IMAGE}\"}" \
+            --data "{\"commitId\":\"${RELEASE_SHA}\"}" \
             --output /tmp/api-deploy.json
-          echo "Requested API deploy for commit ${RELEASE_SHA}"
+          echo "Requested API build and deploy for commit ${RELEASE_SHA}"
 
-      - name: Deploy web image
-        if: ${{ !inputs.push_only }}
-        env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-          SERVICE_ID: ${{ secrets.RENDER_WEB_SERVICE_ID }}
-          IMAGE: ${{ steps.images.outputs.web }}
+      # Render builds apps/web/Dockerfile. NEXT_PUBLIC_API_URL is an environment
+      # variable on the Render web service; Render passes it to docker build as a
+      # build argument.
+      - name: Deploy web (Render builds the commit)
         run: |
           curl --fail-with-body --silent --show-error \
             --request POST \
-            --url "https://api.render.com/v1/services/${SERVICE_ID}/deploys" \
+            --url "https://api.render.com/v1/services/${RENDER_WEB_SERVICE_ID}/deploys" \
             --header "Authorization: Bearer ${RENDER_API_KEY}" \
             --header "Content-Type: application/json" \
-            --data "{\"imageUrl\":\"${IMAGE}\"}" \
+            --data "{\"commitId\":\"${RELEASE_SHA}\"}" \
             --output /tmp/web-deploy.json
-          echo "Requested web deploy for commit ${RELEASE_SHA}"
+          echo "Requested web build and deploy for commit ${RELEASE_SHA}"
+
+      # A failed deploy must fail this workflow. Render keeps serving the previous
+      # deploy of a service when a new one fails.
+      - name: Wait for both deploys to go live
+        run: |
+          wait_live() {
+            service_id="$1"; deploy_file="$2"; label="$3"
+            deploy_id=$(jq -r '.id' "$deploy_file")
+            for attempt in $(seq 1 60); do
+              status=$(curl --fail --silent --show-error \
+                --url "https://api.render.com/v1/services/${service_id}/deploys/${deploy_id}" \
+                --header "Authorization: Bearer ${RENDER_API_KEY}" | jq -r '.status')
+              case "$status" in
+                live)
+                  echo "${label} deploy ${deploy_id} is live."
+                  return 0 ;;
+                build_failed|update_failed|pre_deploy_failed|canceled|deactivated)
+                  echo "${label} deploy ${deploy_id} ended with status ${status}. The previous deploy keeps serving."
+                  return 1 ;;
+              esac
+              echo "Attempt ${attempt}: ${label} deploy status ${status}."
+              sleep 30
+            done
+            echo "${label} deploy ${deploy_id} was not live after 30 minutes."
+            return 1
+          }
+          wait_live "$RENDER_API_SERVICE_ID" /tmp/api-deploy.json API
+          wait_live "$RENDER_WEB_SERVICE_ID" /tmp/web-deploy.json Web
 
       - name: Smoke test
-        if: ${{ !inputs.push_only }}
-        env:
-          API_PUBLIC_ORIGIN: ${{ secrets.API_PUBLIC_ORIGIN }}
         run: |
           url="${API_PUBLIC_ORIGIN%/}/api/v1/health"
           echo "Checking health. The URL is not printed."

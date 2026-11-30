@@ -20,6 +20,19 @@ This file records real releases only. Do not add a fake version here to satisfy 
 - Rollback tag, if this release was rolled back: —
 - What changed: email-only login, no startup admin, `JWT_SECRET` of 32+ characters required; Next.js 16.4.5; `cd.yml` `push_only` bootstrap; Render runbook in deployment.md §10.
 
+## Production change — 2026-11-30, Render builds both services
+
+Not a version: no tag. Recorded because both production URLs changed.
+
+- Problem: after pull requests #6 and #7, four `brewlite-web` deploys (commits `a7e25a5`, `f4cf44f`) timed out on Render: the container started but Next.js never ran ("no open ports detected"). The image-backed `brewlite-api` showed the same symptom on three deploys, including one after an environment change, so production was down.
+- Checked: the failing image `ghcr.io/nghiaphan123/brewlite-web:f4cf44f…` returns HTTP 200 locally in about 20 s with 512 MB and 0.1 CPU; its runtime config matches the last good image `00f361f`; every layer downloads from GHCR. The Postman collection in PR #7 is not in the web build context (`apps/web`).
+- Change: new services that Render builds from the repository at commit `f4cf44f`:
+  - Web: https://brewlite-web-build.onrender.com (`NEXT_PUBLIC_API_URL` = new API URL).
+  - API: https://brewlite-api-build.onrender.com/api/v1, same database `brewlite-db`; migrations: no pending migrations; `GET /products` returns 30 items with images on the new web origin.
+  - CORS: preflight from the web origin returns `204` with `access-control-allow-origin`; a foreign origin gets no allow-origin header.
+- `cd.yml`: still pushes both images to GHCR by commit SHA, then deploys that `commitId` on both Render services and waits until both are live.
+- Old services `brewlite-api` and `brewlite-web` are no longer used.
+
 ## When a release is real
 
 A release note may be added only after all of these are true:
@@ -50,4 +63,4 @@ Nothing is listed. A new note should use this shape:
 
 ## Rollback
 
-Rollback is not a second release note that pretends the bad release did not happen. Record the SHA that was redeployed, who did it, and whether the database migration was backward compatible. A migration that already ran is not undone by deploying an older image. See [deployment.md](../deployment.md) §10.7.
+Rollback is not a second release note that pretends the bad release did not happen. Record the SHA that was redeployed, who did it, and whether the database migration was backward compatible. A migration that already ran is not undone by deploying an older image. See [deployment.md](../deployment.md) §10.6.

@@ -52,6 +52,6 @@ Kết quả ngày 30/11/2026 trên AS2 ở máy (Docker): **67 request, 118/118 
 
 ## Lưu ý
 
-- **Không chạy collection lên production** (`https://brewlite-api-qana.onrender.com/api/v1`). Nó ghi dữ liệu thật: tạo tài khoản, đơn hàng, mã khuyến mãi, và khóa rồi mở lại một tài khoản. Trên production chỉ nên gọi tay các request **chỉ đọc**, như `GET /health` hay `GET /products`.
+- **Không chạy collection lên production** (`https://brewlite-api-build.onrender.com/api/v1`). Nó ghi dữ liệu thật: tạo tài khoản, đơn hàng, mã khuyến mãi, và khóa rồi mở lại một tài khoản. Trên production chỉ nên gọi tay các request **chỉ đọc**, như `GET /health` hay `GET /products`.
 - Các nhóm 06–08 giả định `PAYMENT_MOCK_MODE=success`. Nếu đặt `failure`, thanh toán vẫn trả `200` nhưng với `status: PAYMENT_FAILED`.
 - Mật khẩu đăng ký phải có ít nhất 8 ký tự, gồm cả chữ và số. Các biến `password` và `newPassword` trong environment đã đáp ứng điều này.

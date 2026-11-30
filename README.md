@@ -144,6 +144,8 @@ npm run build
 
 The e2e tests use a separate database (`brewlite_test`, created automatically), so demo data is not touched.
 
+**Postman / Newman:** [docs/testing/postman](docs/testing/postman/README.md) contains a collection of 67 requests and 118 checks for the local stack (`http://localhost:3001/api/v1`). Run it with `npx -y newman@6 run docs/testing/postman/BrewLite.postman_collection.json -e docs/testing/postman/BrewLite.local.postman_environment.json`. Do not run it against production: it creates users, orders and promotions.
+
 ### Order business-rule test sources
 
 These tests exercise Assignment 2 requirements FR-08, FR-10, and FR-11. Their presence does not mean they have passed in CI.

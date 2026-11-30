@@ -1,5 +1,5 @@
 @startuml deployment-production
-title Production on Render (Assignment 2, Task 3.2)\nIntended layout. Services are not created yet.
+title Production on Render (Assignment 2, Task 3.2)\nLive since v1.0.0 (2026-11-30), Singapore.
 left to right direction
 skinparam shadowing false
 skinparam backgroundColor #FFFFFF
@@ -17,7 +17,7 @@ node "Developer machine\n<<local>>" as laptop {
 
 node "GitHub\n<<CI>>" as github {
   artifact "Repository" as repo
-  artifact "Actions\n<<planned>>\nlint, test, build" as actions
+  artifact "Actions\n<<in use>>\nlint, test, build" as actions
   artifact "GHCR\nimage tag = commit SHA" as ghcr
 }
 
@@ -44,9 +44,9 @@ repo --> actions : push / tag
 actions --> ghcr : push\nbrewlite-web:<sha>\nbrewlite-api:<sha>
 websvc --> ghcr : pull image
 apisvc --> ghcr : pull image
-actions --> apisvc : deploy SHA\n<<planned>>
-actions --> websvc : deploy SHA\n<<planned>>
-actions ..> api : smoke\nGET /api/v1/health\n<<planned>>
+actions --> apisvc : deploy SHA\n<<in use>>
+actions --> websvc : deploy SHA\n<<in use>>
+actions ..> api : smoke\nGET /api/v1/health\n<<in use>>
 
 compose --> localdb : private Compose network
 
@@ -63,7 +63,7 @@ end note
 
 note bottom of api
   Health path is GET /api/v1/health.
-  The route exists. The public URL does not.
+  Live: brewlite-api-qana.onrender.com
 end note
 
 @enduml

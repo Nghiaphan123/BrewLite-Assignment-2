@@ -1,22 +1,24 @@
 # CI evidence
 
-**Status:** Workflow file exists. No pipeline run is recorded.  
-**Related:** [ADR 0007](../architecture/adr/0007-hosting-platform.md), [NFR-05](../requirements/srs.md), [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
+**Status:** CI and CD runs are recorded (2026-11-30). A failed run that blocked a merge is still missing.  
+**Related:** [ADR 0007](../architecture/adr/0007-hosting-platform.md), [NFR-05](../requirements/srs.md), [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), [`.github/workflows/cd.yml`](../../.github/workflows/cd.yml), [release notes](release-notes.md)
 
-Assignment 2 Task 4.4 asks for a pull request that ran CI, plus proof of one successful pipeline and one pipeline that caught a failure. The workflow file is present. Opening a pull request is what creates the runs. Do not paste a run that has not happened.
+Assignment 2 Task 4.4 asks for a pull request that ran CI, plus proof of one successful pipeline and one pipeline that caught a failure. Every link below is a real run in this repository. Do not paste a run that has not happened.
 
 Do not add a screenshot of another project, a cropped log, or a made-up Actions URL.
 
-## What to attach later
+## Recorded evidence
 
 | Evidence | Link or path | Status |
 | --- | --- | --- |
-| Workflow file | `.github/workflows/ci.yml` | Present |
-| Playwright E2E job | `.github/workflows/ci.yml` (`browser-e2e`) | Configured; no run recorded |
-| Pull request whose checks ran | | Not run |
-| Successful run: install, lint, unit test, build, API integration, browser E2E | | Not run |
-| Failed run that blocked merge | | Not run |
-| CD workflow | `.github/workflows/cd.yml` | Present. Not run. |
+| Workflow files | `.github/workflows/ci.yml`, `.github/workflows/cd.yml` | Present |
+| Pull request whose checks ran | [PR #1](https://github.com/Nghiaphan123/BrewLite-Assignment-2/pull/1) (auth fix, Next.js 16.4.5, `cd.yml` `push_only`): CI run [46374447634](https://github.com/Nghiaphan123/BrewLite-Assignment-2/actions/runs/46374447634). [PR #2](https://github.com/Nghiaphan123/BrewLite-Assignment-2/pull/2) (release documentation): CI runs [46394939237](https://github.com/Nghiaphan123/BrewLite-Assignment-2/actions/runs/46394939237) and [46396021184](https://github.com/Nghiaphan123/BrewLite-Assignment-2/actions/runs/46396021184) | Recorded |
+| Successful run: install, lint, unit test, build, API integration, browser E2E | CI on `main` after the PR #1 merge: [46389896079](https://github.com/Nghiaphan123/BrewLite-Assignment-2/actions/runs/46389896079), commit `40d8c7c`. All three jobs (`api`, `web`, `browser-e2e`) passed. | Recorded |
+| Playwright E2E job | `browser-e2e` passed in each CI run above (menu → cart → payment → confirmation) | Recorded |
+| CD first image push (`push_only`) | [46374385876](https://github.com/Nghiaphan123/BrewLite-Assignment-2/actions/runs/46374385876): built and pushed `brewlite-api` and `brewlite-web` to GHCR; Render steps skipped by design | Recorded |
+| CD production release | [46390901203](https://github.com/Nghiaphan123/BrewLite-Assignment-2/actions/runs/46390901203) on tag `v1.0.0`: build, push, deploy API, deploy web, smoke `GET /api/v1/health` all green | Recorded |
+| Failed run that blocked merge | — | **Missing.** `gh run list --status failure` returns no failed run in this repository. Create one on a throwaway branch (for example a failing unit test), open a pull request, keep the red check as evidence, then close the pull request without merging. |
+| Branch protection that requires CI | GitHub → Settings → Branches | **Not set** (`main` is not protected). Without it a red check warns but does not block a merge. |
 
 The failed run must be a real failure of lint, test, or build. A cancelled run does not count. The log must not contain `JWT_SECRET` or `DATABASE_URL`.
 

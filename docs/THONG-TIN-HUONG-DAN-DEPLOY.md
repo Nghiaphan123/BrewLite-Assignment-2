@@ -1,0 +1,327 @@
+# Thông tin hướng dẫn DEPLOY — BrewLite Assignment 2
+
+Tài liệu ôn vấn đáp và bàn giao. Nội dung gồm: hệ thống chạy ở đâu, cài đặt thế nào, CI/CD hoạt động ra sao, và các **luồng truy vết** (một request hay một lần deploy đi qua những file và dòng code nào). Mọi sơ đồ vẽ bằng Mermaid.
+
+- Quyết định nền tảng: [ADR 0007](architecture/adr/0007-hosting-platform.md)
+- Các bước bấm chi tiết: [deployment.md §10](deployment.md)
+- Bằng chứng: [release-notes.md](delivery/release-notes.md), [ci-evidence.md](delivery/ci-evidence.md)
+
+---
+
+## 1. Hệ thống đang chạy ở đâu
+
+| Thành phần | Nền tảng | URL / vị trí |
+|---|---|---|
+| Web Next.js 16.4.5 (`apps/web`) | Render Web Service `brewlite-web` (Docker image, gói Free, Singapore) | https://brewlite-web-nzn9.onrender.com |
+| API NestJS (`apps/api`) | Render Web Service `brewlite-api` (Docker image, gói Free, Singapore) | https://brewlite-api-qana.onrender.com/api/v1 |
+| PostgreSQL 17 | Render PostgreSQL `brewlite-db` (gói Free, Singapore) | Chỉ API kết nối, qua **Internal URL** |
+| Kho image | GitHub Container Registry (GHCR) | `ghcr.io/nghiaphan123/brewlite-api:<sha>`, `ghcr.io/nghiaphan123/brewlite-web:<sha>` |
+| CI/CD | GitHub Actions | `.github/workflows/ci.yml`, `.github/workflows/cd.yml` |
+
+Bản đang chạy: **v1.0.0**, commit `40d8c7c`, phát hành ngày 30/11/2026.
+
+### Sơ đồ kiến trúc production
+
+```mermaid
+flowchart LR
+    U["Trình duyệt<br/>(khách / admin)"]
+
+    subgraph GH["GitHub"]
+        R["Repo BrewLite-Assignment-2"]
+        CI["Actions: CI<br/>ci.yml"]
+        CD["Actions: CD<br/>cd.yml"]
+        G[("GHCR<br/>brewlite-api:sha<br/>brewlite-web:sha")]
+    end
+
+    subgraph RD["Render — Singapore"]
+        W["brewlite-web<br/>Next.js :3000"]
+        A["brewlite-api<br/>NestJS :3001<br/>+ payment mock"]
+        D[("brewlite-db<br/>PostgreSQL 17")]
+    end
+
+    U -- "HTTPS: trang web" --> W
+    U -- "HTTPS + JWT + CORS<br/>/api/v1/*" --> A
+    A -- "Internal URL<br/>(mạng nội bộ)" --> D
+
+    R -- "PR / push main" --> CI
+    R -- "tag v*" --> CD
+    CD -- "docker push" --> G
+    CD -- "POST /deploys<br/>(RENDER_API_KEY)" --> RD
+    W -. "pull image" .-> G
+    A -. "pull image" .-> G
+```
+
+Ý chính khi trình bày:
+- **Trình duyệt gọi thẳng API.** Web không làm proxy. Vì vậy cần CORS, và URL của API phải được gắn vào web lúc build.
+- **Database không có cổng công khai cho app.** API dùng Internal URL. External URL chỉ dùng một lần để seed từ máy cá nhân.
+- **Payment là mock chạy ngay trong API**, không có dịch vụ thanh toán thứ ba.
+
+---
+
+## 2. Cài đặt lần đầu (tóm tắt, chi tiết ở deployment.md §10)
+
+```mermaid
+flowchart TD
+    S1["10.1 Chạy cd.yml với push_only<br/>→ image đầu tiên lên GHCR"]
+    S2["10.2 Credential GHCR cho Render<br/>(repo public → không cần)"]
+    S3["10.3 Tạo brewlite-db<br/>PostgreSQL 17, Singapore"]
+    S4["10.4 Tạo brewlite-api từ image<br/>DATABASE_URL, JWT_SECRET, PAYMENT_MOCK_MODE<br/>Health check /api/v1/health"]
+    S5["10.5 Tạo brewlite-web từ image"]
+    S6["10.6 Nối web ↔ API<br/>CORS_ORIGIN + WEB_ORIGIN trên API<br/>4 secret GitHub"]
+    S7["Gắn tag v1.0.0<br/>→ cd.yml build lại web có URL API thật"]
+    S8["Seed dữ liệu một lần<br/>npm run db:seed với External URL"]
+
+    S1 --> S2 --> S3 --> S4 --> S5 --> S6 --> S7 --> S8
+```
+
+| Bước | Vì sao phải làm theo thứ tự này |
+|---|---|
+| 10.1 trước tiên | Render chỉ tạo được service từ một image **đã có sẵn**. Các lần deploy sau chỉ được đổi **tag**: host, owner và tên image phải giống hệt lúc tạo service. |
+| Database trước API | Khi container API khởi động, nó chạy `prisma migrate deploy` trước. Không có `DATABASE_URL` thì API không lên. |
+| API trước web | Web cần URL công khai của API lúc build. URL này chỉ biết sau khi tạo service API. |
+| Tag `v1.0.0` sau khi có secret | Image web ở bước 10.1 chưa biết URL API. Lần chạy theo tag build lại web với `API_PUBLIC_ORIGIN/api/v1`. |
+| Seed cuối cùng | Bảng do migrate tạo khi API khởi động. Production không tự seed. |
+
+### Biến môi trường và secret
+
+| Tên | Đặt ở đâu | Bí mật? | Dùng để |
+|---|---|---|---|
+| `DATABASE_URL` | Render → `brewlite-api` | Có | Prisma kết nối database (Internal URL) |
+| `JWT_SECRET` | Render → `brewlite-api` | Có | Ký và kiểm tra JWT. **Phải dài từ 32 ký tự trở lên**, nếu không API từ chối khởi động (`common/jwt-secret.ts`) |
+| `PAYMENT_MOCK_MODE` | Render → `brewlite-api` | Không | `success` / `failure` cho payment mock |
+| `CORS_ORIGIN` | Render → `brewlite-api` | Không | Origin của web được phép gọi API |
+| `WEB_ORIGIN` | Render → `brewlite-api` | Không | Cũng được cho phép CORS, **và** được ghép vào trước đường dẫn ảnh món (`toAbsoluteImageUrl`) |
+| `NEXT_PUBLIC_API_URL` | Build arg của image web (do `cd.yml` truyền vào) | Không | URL API được gắn vào JavaScript của web lúc build |
+| `RENDER_API_KEY` | GitHub secret | Có | `cd.yml` gọi API của Render để deploy |
+| `RENDER_API_SERVICE_ID`, `RENDER_WEB_SERVICE_ID` | GitHub secret | Không hẳn | ID `srv-…` của hai service |
+| `API_PUBLIC_ORIGIN` | GitHub secret | Không | `https://brewlite-api-qana.onrender.com`, dùng để build web và chạy smoke test |
+| `GITHUB_TOKEN` | GitHub tự cấp cho mỗi lần chạy | Có | Đăng nhập GHCR để push image |
+
+---
+
+## 3. CI/CD hoạt động như thế nào
+
+### 3.1 GitHub đọc workflow ra sao
+
+GitHub Actions tự đọc mọi file `.yml` trong `.github/workflows/`. Mỗi file có các phần chính:
+- **`on:`**: sự kiện kích hoạt (push, mở PR, tag, chạy tay).
+- **`jobs:`**: mỗi job chạy trên một máy ảo sạch `runs-on: ubuntu-latest`, chạy xong là xóa.
+- **`steps:`**:
+  - `uses:` gọi một action có sẵn, ví dụ `actions/checkout@v4`.
+  - `run:` chạy lệnh shell.
+- **`secrets.X`**: GitHub chèn giá trị secret vào lúc chạy, và tự che thành `***` trong log.
+- **`if:`**: điều kiện để chạy hay bỏ qua một step.
+
+### 3.2 CI (`ci.yml`): kiểm tra mỗi thay đổi
+
+Chạy khi có **pull request** và khi **push vào `main`**. Gồm 3 job chạy song song:
+
+```mermaid
+flowchart LR
+    E(["PR hoặc push main"]) --> J1 & J2 & J3
+    subgraph J1["job api"]
+        a1[npm ci] --> a2[lint] --> a3[prisma generate] --> a4[unit test] --> a5[migrate DB tạm] --> a6[e2e API] --> a7[build]
+    end
+    subgraph J2["job web"]
+        w1[npm ci] --> w2[lint] --> w3[unit test] --> w4[next build]
+    end
+    subgraph J3["job browser-e2e"]
+        b1[npm ci x3] --> b2[cài Chromium] --> b3[migrate + seed DB tạm] --> b4["Playwright: menu → giỏ → thanh toán → xác nhận"]
+    end
+    J1 & J2 & J3 --> OK{"Tất cả xanh?"}
+    OK -- có --> M["Được merge"]
+    OK -- không --> X["Check đỏ trên PR"]
+```
+
+- Database dùng trong CI là PostgreSQL **tạm** (`services: postgres` trong workflow), không phải database production.
+- `JWT_SECRET` trong CI là giá trị chỉ dùng cho CI, dài đủ 32 ký tự.
+
+### 3.3 CD (`cd.yml`): đưa bản đã kiểm tra lên production
+
+Chạy khi **push tag `v*`** (`cd.yml` dòng 12) hoặc **chạy tay** (`workflow_dispatch`, dòng 13, có ô tick `push_only` ở dòng 15).
+
+```mermaid
+flowchart TD
+    T(["git push tag v1.0.0"]) --> C1
+    P(["Chạy tay, tick push_only"]) --> C1
+    C1["checkout"] --> C2{"push_only?"}
+    C2 -- không --> C3["Kiểm tra đủ 4 secret<br/>(dòng 34–35)"]
+    C2 -- có --> C4
+    C3 --> C4["Đặt tên image, tag = commit SHA<br/>(dòng 54)"]
+    C4 --> C5["Đăng nhập GHCR bằng GITHUB_TOKEN<br/>(dòng 61)"]
+    C5 --> C6["Build + push brewlite-api<br/>(dòng 69)"]
+    C6 --> C7["Build + push brewlite-web<br/>NEXT_PUBLIC_API_URL = API_PUBLIC_ORIGIN/api/v1<br/>(dòng 75–79)"]
+    C7 --> C8{"push_only?"}
+    C8 -- có --> END1(["Dừng: chỉ có image trên GHCR"])
+    C8 -- không --> C9["POST api.render.com/.../deploys<br/>imageUrl = brewlite-api:sha<br/>(dòng 81–90)"]
+    C9 --> C10["POST .../deploys<br/>imageUrl = brewlite-web:sha<br/>(dòng 97–106)"]
+    C10 --> C11["Smoke test: GET /api/v1/health<br/>tối đa 12 lần (dòng 113)"]
+    C11 --> END2(["Production đã cập nhật"])
+```
+
+**CI khác CD:** CI trả lời câu hỏi "code có hỏng không" và không đưa gì lên mạng. CD lấy đúng commit đã gắn tag, đóng gói thành image, đưa lên Render, rồi kiểm tra bản mới còn sống.
+
+---
+
+## 4. Luồng truy vết (dùng khi vấn đáp)
+
+### 4.1 Truy vết một lần phát hành: từ commit đến lúc người dùng thấy bản mới
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Dev as Developer
+    participant GH as GitHub repo
+    participant CD as Actions (cd.yml)
+    participant G as GHCR
+    participant R as Render API
+    participant A as brewlite-api
+    participant D as PostgreSQL
+
+    Dev->>GH: git push origin v1.0.0
+    GH->>CD: event push tag v*
+    CD->>CD: kiểm tra secret, tag = SHA 40d8c7c
+    CD->>G: docker push brewlite-api:40d8c7c
+    CD->>G: docker push brewlite-web:40d8c7c (gắn URL API)
+    CD->>R: POST /services/{api}/deploys {imageUrl}
+    R->>G: pull brewlite-api:40d8c7c
+    R->>A: khởi động container
+    A->>D: npx prisma migrate deploy
+    alt migrate lỗi
+        A-->>R: container dừng → deploy fail, bản cũ vẫn chạy
+    else migrate xong
+        A->>A: node dist/main.js (listen PORT)
+        R->>A: GET /api/v1/health (Render health check)
+        A-->>R: 200 {"status":"ok","version":"v1"}
+    end
+    CD->>R: POST /services/{web}/deploys {imageUrl}
+    CD->>A: smoke GET /api/v1/health (tối đa 12 lần)
+    A-->>CD: 200 → run xanh
+```
+
+| Bước | File và dòng code |
+|---|---|
+| Container API chạy migrate trước rồi mới chạy app | `apps/api/Dockerfile` dòng 28: `npx prisma migrate deploy && node dist/main.js` |
+| API nghe ở cổng Render cấp | `apps/api/src/main.ts` dòng 35: `API_PORT ?? PORT ?? 3001` |
+| Đường dẫn gốc `/api/v1` | `main.ts` dòng 15: `setGlobalPrefix('api/v1')` |
+| Health check | `apps/api/src/health/health.controller.ts` dòng 9–11 |
+| URL API được gắn vào web lúc build | `apps/web/Dockerfile` dòng 8–9 (`ARG/ENV NEXT_PUBLIC_API_URL`), `apps/web/src/lib/api.ts` dòng 6 |
+
+### 4.2 Truy vết một request: khách đăng nhập rồi xem menu
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor K as Khách
+    participant W as brewlite-web (Render)
+    participant B as Trình duyệt (JS của web)
+    participant A as brewlite-api
+    participant D as PostgreSQL
+
+    K->>W: mở https://brewlite-web-nzn9.onrender.com
+    W-->>B: HTML + JS (đã chứa URL API)
+    B->>A: OPTIONS /api/v1/auth/login (preflight CORS, Origin = web)
+    A-->>B: 204, Access-Control-Allow-Origin = web
+    B->>A: POST /api/v1/auth/login {email, password}
+    A->>A: LoginDto: @IsEmail (gõ "admin" → 400)
+    A->>D: findUnique User theo email
+    A->>A: bcrypt.compare(password, passwordHash)
+    alt sai email hoặc mật khẩu
+        A-->>B: 401 AUTH_INVALID (cùng một lỗi cho cả hai trường hợp)
+    else tài khoản bị khóa
+        A-->>B: 403 ACCOUNT_BLOCKED
+    else đúng
+        A->>A: JWT {sub, email, role}, ký bằng JWT_SECRET
+        A-->>B: 200 {accessToken, user}
+    end
+    B->>A: GET /api/v1/products
+    A->>D: SELECT products
+    A->>A: ảnh "/images/products/8.jpg" → WEB_ORIGIN + đường dẫn
+    A-->>B: 30 món, imageUrl = https://brewlite-web-nzn9.onrender.com/images/...
+    B->>W: GET /images/products/8.jpg
+    W-->>B: ảnh (file tĩnh của Next.js)
+```
+
+| Bước | File |
+|---|---|
+| CORS cho phép origin của web | `main.ts` dòng 25–29 (đọc `WEB_ORIGIN` và `CORS_ORIGIN`) |
+| Chỉ đăng nhập bằng email | `modules/auth/dto/login.dto.ts` (`@IsEmail`), `auth.service.ts` hàm `login` |
+| Khóa ký JWT bắt buộc, không có giá trị dự phòng | `common/jwt-secret.ts` |
+| Guard kiểm tra token, user bị khóa, role lấy từ database | `common/guards/jwt-auth.guard.ts` |
+| Ghép đường dẫn ảnh | `modules/products/products.service.ts` hàm `toAbsoluteImageUrl` |
+| Log không lộ bí mật | `common/redact.ts` dòng 3–5 (che URL `postgres://`, mật khẩu, token) |
+
+### 4.3 Truy vết đặt đơn và thanh toán (thầy hỏi kỹ nhất phần này)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Trình duyệt
+    participant A as brewlite-api
+    participant D as PostgreSQL
+
+    B->>A: POST /api/v1/orders (Bearer JWT, items, promoCode?)
+    A->>D: transaction: đọc giá từ Product/Topping, tính tổng ở server
+    A-->>B: 201 {id, code BL-…, status PENDING, total}
+    B->>A: POST /api/v1/payments (Idempotency-Key, orderId, method)
+    alt thiếu Idempotency-Key
+        A-->>B: 400 IDEMPOTENCY_KEY_REQUIRED
+    else key đã dùng, cùng nội dung (cùng hash)
+        A-->>B: 200, trả lại kết quả cũ, replayed: true
+    else key đã dùng, khác nội dung
+        A-->>B: 409 IDEMPOTENCY_CONFLICT
+    else lần đầu
+        A->>D: BEGIN transaction
+        A->>D: đơn có thuộc user này không? (không → 404)
+        A->>D: assertTransition(PENDING → PAID)
+        A->>D: UPDATE Product SET stock-=qty, version+=1 WHERE version = cũ (optimistic lock)
+        A->>D: UPDATE Topping SET stock-=n WHERE stock >= n
+        A->>D: cộng điểm, đơn → PAID, tạo Payment
+        A->>D: COMMIT (lỗi ở bất kỳ bước nào → ROLLBACK toàn bộ)
+        A-->>B: 200 {status PAID, replayed: false}
+    end
+```
+
+---
+
+## 5. Rollback và xử lý sự cố
+
+| Tình huống | Cách xử lý |
+|---|---|
+| Bản mới bị lỗi | Render → service → **Manual Deploy → Deploy an existing image** → nhập tag SHA cũ. Hoặc chạy lại `cd.yml` trên tag cũ. |
+| Migrate đã chạy | Deploy image cũ **không** đảo ngược migration. Migration phải tương thích ngược. |
+| `Missing GitHub secret` | Thêm secret, rồi **Re-run jobs** |
+| `JWT_SECRET must be set…` | Đặt `JWT_SECRET` từ 32 ký tự trở lên trên Render |
+| Menu có chữ nhưng không có ảnh | Thiếu `WEB_ORIGIN` trên API, nên ảnh trả về dạng `localhost:3000` |
+| Lỗi CORS / lỗi mạng | `CORS_ORIGIN` khác URL web, hoặc web được build với `API_PUBLIC_ORIGIN` sai |
+| Mở lần đầu rất chậm | Gói Free ngủ khi không ai truy cập (khoảng 50 giây để thức dậy). Mở web và `/api/v1/health` trước buổi demo |
+| `next build` báo SecurityFatalError | Next.js có lỗ hổng đã biết. Đã nâng lên 16.4.5 |
+
+### Những lỗi gặp thật khi deploy v1.0.0 (kể được khi vấn đáp)
+
+1. **CI và build bị chặn vì Next.js 16.4.2 có lỗ hổng bảo mật.** Sửa bằng cách nâng lên 16.4.5.
+2. **Không tạo được service Render khi chưa có image.** Sửa bằng cách thêm chế độ `push_only` vào `cd.yml`.
+3. **Ảnh món không hiện.** API ghép ảnh với `WEB_ORIGIN` mặc định là `localhost:3000`. Sửa bằng cách đặt `WEB_ORIGIN` trên Render, không phải sửa code.
+4. **Seed báo `DATABASE_URL is not set`.** `Read-Host` hiểu chuỗi dán vào là câu nhắc chứ không phải giá trị nhập. Phải chạy lệnh và dán chuỗi trong **cùng một tab terminal**, và URL bên ngoài phải có `?sslmode=require`.
+
+---
+
+## 6. Câu hỏi vấn đáp thường gặp
+
+- **Vì sao dùng GHCR mà không để Render tự build từ Git?** Đề yêu cầu có bước đẩy image lên registry và gắn tag theo commit SHA. Rollback chỉ là deploy lại image có SHA cũ, không phải build lại.
+- **Vì sao tag là SHA mà không dùng `latest`?** Mỗi image ứng với đúng một commit, biết chính xác code nào đang chạy. `latest` thay đổi theo thời gian nên không truy vết được.
+- **Migrate chạy lúc nào?** Khi container API khởi động, **trước** khi API nhận request (`Dockerfile` dòng 28). Migrate lỗi thì container không lên và bản cũ vẫn phục vụ.
+- **Bí mật nằm ở đâu?** Trong Environment của Render và GitHub secrets. Không nằm trong repo, không nằm trong image, và log tự che (`redact.ts`).
+- **Vì sao image public mà vẫn an toàn?** Image không chứa bí mật nào. `DATABASE_URL` và `JWT_SECRET` chỉ được đưa vào lúc chạy.
+- **CORS dùng để làm gì?** Trình duyệt chỉ cho JavaScript của `brewlite-web-…` gọi sang domain API khi API trả về `Access-Control-Allow-Origin` khớp với domain web. Origin lạ sẽ bị chặn.
+- **Smoke test kiểm tra gì?** Gọi `GET /api/v1/health` sau khi deploy, tối đa 12 lần, vì gói Free khởi động chậm. Không ra `"status":"ok"` thì run đỏ.
+- **Gói Free có hạn chế gì?** Service ngủ khi không ai truy cập. Database Free **hết hạn sau 30 ngày (30/12/2026)**, có thêm 14 ngày để nâng cấp, quá hạn thì bị xóa.
+
+## 7. Tài khoản demo (dữ liệu seed, công khai trong `apps/api/prisma/seed.ts`)
+
+| Vai trò | Email | Mật khẩu |
+|---|---|---|
+| Admin | `admin@brewlite.vn` | `123456` |
+| Khách | `customer01@brewlite.test` … `customer10@brewlite.test` | `Brewlite@123` |
+
+Chỉ đăng nhập được bằng email. Mã khuyến mãi có sẵn: `BREW10`, `WELCOME20K`.

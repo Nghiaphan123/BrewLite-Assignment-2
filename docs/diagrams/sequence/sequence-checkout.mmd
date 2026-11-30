@@ -1,0 +1,87 @@
+---
+title: UC-01 place and pay (Assignment 2, Task 2.2)
+---
+%% Source: OrdersService.create and PaymentsService.processPayment (apps/api/src/modules).
+%% Stock is ingredient-based since PR #10: a paid order takes each drink's recipe
+%% (amount for size S x size factor x qty) out of ingredient stock.
+sequenceDiagram
+    autonumber
+    actor Customer
+    participant UI as Next.js UI
+    participant API as NestJS API
+    participant DB@{ "type" : "database", "alias" : "Database" }
+    participant Pay as Payment Service (mock)
+
+    Note over Customer,Pay: ━━ Sign-in gate ━━
+    Customer->>UI: Confirm payment (Wallet or Card)
+    UI->>API: POST /api/v1/orders<br/>Authorization: Bearer JWT<br/>cart lines, optional promoCode
+    API->>API: Validate JWT
+
+    alt token missing, invalid, or expired
+        API-->>UI: 401 Authentication required
+        UI-->>Customer: Sign in again. Cart kept.
+    else token valid
+        API->>API: Validate size, quantity, products, toppings
+        alt body invalid or cart empty
+            API-->>UI: 400 validation error
+            UI-->>Customer: Show the error. No order. Cart kept.
+        else body valid
+            Note over Customer,Pay: ━━ Create order (no stock change) ━━
+            API->>DB: BEGIN transaction
+            API->>DB: INSERT Order PENDING, code, server total
+            API->>DB: INSERT OrderItem and topping snapshots
+            opt promo code valid
+                API->>DB: Store discount, usedCount + 1<br/>total = subtotal - discount
+            end
+            API->>DB: COMMIT
+            Note right of DB: Stock is not reserved.<br/>A client-sent price is ignored.
+            API-->>UI: 201 { id, code, status: PENDING, total }
+
+            Note over Customer,Pay: ━━ Pay, with idempotency ━━
+            UI->>API: POST /api/v1/payments<br/>JWT, Idempotency-Key<br/>orderId, method
+            API->>API: Validate JWT and body
+            API->>DB: Lookup payment by userId + Idempotency-Key
+
+            alt same key and same request hash
+                DB-->>API: existing payment
+                API-->>UI: 200 original result, replayed: true<br/>no second charge
+                UI-->>Customer: Show the stored success or failure
+            else same key and different body
+                API-->>UI: 409 IDEMPOTENCY_CONFLICT
+                UI-->>Customer: No new payment. Cart kept.
+            else new key
+                API->>Pay: charge(method WALLET or CARD, amount)
+                API->>DB: BEGIN transaction, lock the order (SELECT ... FOR UPDATE)
+                alt provider declines
+                    Pay-->>API: declined
+                    API->>DB: INSERT Payment FAILED
+                    API->>DB: UPDATE Order PAYMENT_FAILED
+                    API->>DB: COMMIT
+                    Note right of DB: Ingredient stock unchanged.<br/>Points unchanged.
+                    API-->>UI: 200 { status: PAYMENT_FAILED, retryable: true }
+                    UI-->>Customer: Payment failed. Cart kept. Retry uses a new key.
+                else provider approves
+                    Pay-->>API: approved
+                    API->>DB: Read each drink's recipe (recipe_items)
+                    API->>API: Amount per ingredient for the whole order<br/>(size S amount x size factor x qty, summed)
+                    API->>DB: For each ingredient, in id order:<br/>UPDATE ingredients SET stock = stock - needed<br/>WHERE stock >= needed
+                    alt every ingredient and topping covered
+                        API->>DB: INSERT order_ingredients (what the order took)
+                        API->>DB: Decrement topping stock (stock >= needed)
+                        API->>DB: INSERT Payment SUCCESS
+                        API->>DB: UPDATE Order PENDING to PAID
+                        API->>DB: INSERT LoyaltyTransaction EARN<br/>UPDATE User.loyaltyPoints
+                        API->>DB: COMMIT
+                        API-->>UI: 200 { status: PAID, order code, points }
+                        UI->>UI: Clear cart
+                        UI-->>Customer: Show order code and PAID
+                    else an ingredient or topping is short, or a drink has no recipe
+                        API->>DB: ROLLBACK (nothing taken, order status unchanged)
+                        Note right of DB: Stock never goes below zero.
+                        API-->>UI: 409 OUT_OF_STOCK
+                        UI-->>Customer: Drink unavailable. Cart kept.
+                    end
+                end
+            end
+        end
+    end

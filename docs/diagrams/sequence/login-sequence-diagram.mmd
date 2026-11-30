@@ -1,0 +1,34 @@
+---
+title: BrewLite – Đăng nhập
+---
+sequenceDiagram
+    autonumber
+    actor KH as Khách hàng
+    participant UI as Web (Next.js)
+    participant ST as Zustand store<br/>(localStorage)
+    participant API as API (NestJS)
+    participant DB@{ "type" : "database", "alias" : "PostgreSQL" }
+    KH->>UI: Nhập email + mật khẩu<br/>bấm "Đăng nhập"
+    UI->>UI: Hiện màn hình "Đang đăng nhập..."
+    UI->>API: POST /auth/login {email, password}
+    API->>API: ValidationPipe kiểm tra LoginDto<br/>(@IsEmail: không phải email → 400)
+    API->>DB: Tìm user theo email (chữ thường)
+    DB-->>API: user | null
+    API->>API: bcrypt.compare(password, passwordHash)
+    alt không có user hoặc sai mật khẩu
+        API-->>UI: 401 AUTH_INVALID
+        UI-->>KH: "Email hoặc mật khẩu không đúng."
+    else tài khoản bị admin khoá
+        API-->>UI: 403 ACCOUNT_BLOCKED
+        UI-->>KH: "Tài khoản của bạn đã bị khoá..."
+    else hợp lệ
+        API->>API: Ký JWT {sub, email, role}<br/>(hết hạn theo JWT_EXPIRES_IN)
+        API-->>UI: 200 {accessToken, expiresIn, user}
+        UI->>ST: setAuth: lưu brewlite_token, brewlite_user
+        Note over KH,DB: CartSync thấy có userId mới → tải giỏ hàng từ server (xem cart-sync-sequence-diagram)
+        alt role = ADMIN
+            UI-->>KH: Chuyển tới /admin
+        else khách hàng
+            UI-->>KH: Chuyển tới trang redirect an toàn (mặc định /)
+        end
+    end

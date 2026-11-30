@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-10-31
 - **Deciders:** team, for Assignment 2 Task 3
-- **Related:** [Architecture overview](../overview.md), [deployment diagram](../../diagrams/deployment-production.puml), [ADR 0002](0002-monorepo-two-apps.md), [ADR 0003](0003-database-postgres-prisma.md), [ADR 0005](0005-api-contract-conventions.md), [deployment runbook](../../deployment.md)
+- **Related:** [Architecture overview](../overview.md), [deployment diagram](../../diagrams/deployment-production.mmd), [ADR 0002](0002-monorepo-two-apps.md), [ADR 0003](0003-database-postgres-prisma.md), [ADR 0005](0005-api-contract-conventions.md), [deployment runbook](../../deployment.md)
 
 ## Context
 

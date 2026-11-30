@@ -1,4 +1,7 @@
-"""BrewLite sequence diagrams, traced from branch Assignment-2 (2026-11-10)."""
+"""BrewLite sequence diagrams, traced from the code. Writes one Mermaid file per diagram.
+
+Run from this folder: python diagrams.py ..   then export SVGs with ../../export_svg.py.
+"""
 
 import sys
 from pathlib import Path
@@ -42,10 +45,11 @@ D["register"] = ("Đăng ký tài khoản", [KH, UI, API, DB], [
 ])
 
 D["login"] = ("Đăng nhập", [KH, UI, ST, API, DB], [
-    ("msg", "KH", "UI", "Nhập email (hoặc tên) + mật khẩu\nbấm \"Đăng nhập\""),
+    ("msg", "KH", "UI", "Nhập email + mật khẩu\nbấm \"Đăng nhập\""),
     ("self", "UI", "Hiện màn hình \"Đang đăng nhập...\""),
     ("msg", "UI", "API", "POST /auth/login {email, password}"),
-    ("msg", "API", "DB", "Tìm user theo email hoặc tên\n(\"admin\" → admin@brewlite.vn)"),
+    ("self", "API", "ValidationPipe kiểm tra LoginDto\n(@IsEmail: không phải email → 400)"),
+    ("msg", "API", "DB", "Tìm user theo email (chữ thường)"),
     ("ret", "DB", "API", "user | null"),
     ("self", "API", "bcrypt.compare(password, passwordHash)"),
     ("alt", "không có user hoặc sai mật khẩu"),

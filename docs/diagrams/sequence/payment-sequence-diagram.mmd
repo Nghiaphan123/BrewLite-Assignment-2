@@ -1,0 +1,46 @@
+---
+title: BrewLite – Thanh toán đơn (idempotent)
+---
+sequenceDiagram
+    autonumber
+    actor KH as Khách hàng
+    participant UI as Web (Next.js)
+    participant API as API (NestJS)
+    participant DB@{ "type" : "database", "alias" : "PostgreSQL" }
+    KH->>UI: Bấm "Xác nhận thanh toán"
+    UI->>UI: Idempotency-Key = idem_#lt;orderId#gt;_#lt;method#gt;<br/>(thêm _retryN sau mỗi lần thất bại)
+    UI->>API: POST /payments + Idempotency-Key<br/>{orderId, method: WALLET | CARD}
+    alt thiếu Idempotency-Key
+        API-->>UI: 400 IDEMPOTENCY_KEY_REQUIRED
+    else key đã dùng (userId, key)
+        API->>DB: Tìm payment theo (userId, idempotencyKey)
+        DB-->>API: payment cũ + requestHash
+        alt hash khác (body khác)
+            API-->>UI: 409 IDEMPOTENCY_CONFLICT
+        else cùng hash
+            API-->>UI: 200 kết quả cũ, replayed: true (không trừ tiền lần 2)
+        end
+    else key mới
+        API->>DB: BEGIN transaction#59; SELECT order FOR UPDATE#59;<br/>đọc order + items + topping
+        API->>API: Kiểm tra chủ đơn#59; PAYMENT_FAILED → PENDING#59;<br/>assertTransition(PENDING → PAID | PAYMENT_FAILED)
+        alt mock thanh toán thành công
+            API->>DB: Đọc recipe_items của các món trong đơn
+            API->>API: ingredientUsage: lượng cần = công thức × size<br/>(M 125 %, L 150 %) × số ly, cộng dồn cả đơn
+            loop mỗi nguyên liệu (theo thứ tự id)
+                API->>DB: UPDATE ingredients SET stock -= lượng cần<br/>WHERE id = ? AND stock ≥ lượng cần
+            end
+            API->>DB: INSERT order_ingredients (lượng đã trừ)
+            API->>DB: UPDATE toppings SET stock -= số phần<br/>WHERE stock ≥ số phần
+            alt thiếu nguyên liệu / topping, món chưa có công thức,<br/>hoặc bị người khác mua trước
+                API-->>UI: 409 OUT_OF_STOCK (rollback, đơn giữ PENDING)
+            end
+            API->>DB: Cộng điểm loyalty = floor(total / 1000)<br/>+ ghi loyalty_transactions (EARN)
+            API->>DB: orders.status = PAID#59; INSERT payments (SUCCESS)
+            API-->>UI: 200 {paymentId, status: PAID, amount}
+            UI-->>KH: Xoá giỏ, sang /orders/#lt;mã đơn#gt;/confirmation
+        else mock thanh toán lỗi
+            API->>DB: orders.status = PAYMENT_FAILED#59;<br/>INSERT payments (FAILED)
+            API-->>UI: 200 {status: PAYMENT_FAILED}
+            UI-->>KH: "Thanh toán thất bại", giỏ giữ nguyên,<br/>bấm lại để thử lại cùng đơn
+        end
+    end

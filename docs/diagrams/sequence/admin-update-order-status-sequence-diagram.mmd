@@ -1,0 +1,33 @@
+---
+title: BrewLite – Admin cập nhật trạng thái đơn
+---
+sequenceDiagram
+    autonumber
+    actor QT as Quản trị viên
+    participant UI as Web (Next.js)
+    participant API as API (NestJS)
+    participant DB@{ "type" : "database", "alias" : "PostgreSQL" }
+    QT->>UI: Mở /admin, tab Đơn hàng
+    UI->>API: GET /admin/orders
+    API->>API: JwtAuthGuard + AdminGuard (role = ADMIN)
+    alt không phải admin
+        API-->>UI: 403 FORBIDDEN
+    else admin
+        API-->>UI: 200 danh sách đơn
+        UI-->>QT: Mỗi đơn chỉ hiện các trạng thái kế tiếp hợp lệ<br/>(nextManualStatuses)
+        QT->>UI: Chọn trạng thái mới (vd PAID → PREPARING)
+        UI->>API: PATCH /admin/orders/:id/status {status}
+        API->>DB: BEGIN transaction#59; SELECT order FOR UPDATE
+        API->>API: assertManualTransition(from, to):<br/>chặn PENDING / PAID / PAYMENT_FAILED bằng tay
+        alt chuyển trạng thái sai
+            API-->>UI: 409 INVALID_STATE_TRANSITION
+            UI-->>QT: "Không thể thực hiện thao tác với<br/>trạng thái hiện tại của đơn hàng."
+        else PAID → CANCELLED
+            API->>DB: payment REFUNDED + refunded_at#59; trả lại nguyên liệu<br/>(order_ingredients) + topping#59; trừ điểm, ghi REVERSAL#59;<br/>trả lượt dùng mã giảm giá#59; status = CANCELLED
+            API-->>UI: 200 {id, code, status}
+        else hợp lệ (PAID → PREPARING → READY → COMPLETED)
+            API->>DB: UPDATE orders SET status#59; COMMIT
+            API-->>UI: 200 {id, code, status, updatedAt}
+            UI-->>QT: Cập nhật dòng đơn trong bảng
+        end
+    end

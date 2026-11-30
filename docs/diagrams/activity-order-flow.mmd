@@ -1,0 +1,55 @@
+---
+title: End-to-end order flow (Assignment 2, Task 2.1). Stock changes only when payment reaches PAID
+---
+%% Activity diagram as a Mermaid flowchart. Node colour = swimlane:
+%%   Customer (beige), Next.js UI (blue), NestJS API (green), Payment Service (purple).
+flowchart TD
+    start((Bắt đầu)):::terminal --> C1[Customer: open the menu]:::customer
+    C1 --> U1[Next.js UI: request the menu]:::ui
+    U1 --> A1[NestJS API: load the catalog]:::api
+    A1 --> D1{catalog request ok?}
+    D1 -- failed --> U2[Next.js UI: show an error and a retry]:::ui --> S1((Kết thúc)):::terminal
+    D1 -- yes --> D2{any drinks?}
+    D2 -- empty --> U3[Next.js UI: show the empty state]:::ui --> S2((Kết thúc)):::terminal
+    D2 -- yes --> U4[Next.js UI: show name, image, price<br/>and cups left]:::ui
+
+    U4 --> C2[Customer: open one drink]:::customer
+    C2 --> C3[Customer: choose size and toppings]:::customer
+    C3 --> C4[Customer: add the line to the cart]:::customer
+    C4 --> C5[Customer: open the cart, check the total]:::customer
+    C5 --> D3{cart has a line?}
+    D3 -- empty --> C6[Customer: stay on the cart. No order.]:::customer --> S3((Kết thúc)):::terminal
+    D3 -- yes --> C7[Customer: choose to pay]:::customer
+    C7 --> D4{signed in?}
+    D4 -- not logged in --> U5[Next.js UI: open sign-in]:::ui
+    U5 --> D5{registers or signs in?}
+    D5 -- will not sign in --> C8[Customer: keep the cart. No order.]:::customer --> S4((Kết thúc)):::terminal
+    D5 -- yes --> C9[Customer: return to checkout]:::customer --> C10
+    D4 -- yes --> C10[Customer: choose Wallet or Card,<br/>confirm payment]:::customer
+
+    C10 --> U6[Next.js UI: send the cart with the JWT]:::ui
+    U6 --> D6{JWT valid?}
+    D6 -- no --> A2[NestJS API: reject the call]:::api --> U7[Next.js UI: ask to sign in again. Cart kept.]:::ui --> S5((Kết thúc)):::terminal
+    D6 -- yes --> D7{cart and options valid?}
+    D7 -- no --> A3[NestJS API: reject validation. No order.]:::api --> U8[Next.js UI: show the error. Cart kept.]:::ui --> S6((Kết thúc)):::terminal
+    D7 -- yes --> A4[NestJS API: create one PENDING order.<br/>Server total. Stock unchanged.]:::api
+
+    A4 --> U9[Next.js UI: send payment with an Idempotency-Key]:::ui
+    U9 --> D8{same key and same body<br/>already stored?}
+    D8 -- replay --> A5[NestJS API: return the stored result.<br/>No second charge.]:::api
+    A5 --> U10[Next.js UI: show the stored success or failure]:::ui --> C11[Customer: see that original outcome]:::customer --> S7((Kết thúc)):::terminal
+    D8 -- new attempt --> P1[Payment Service: decide the mock<br/>Wallet or Card charge]:::pay
+    P1 --> D9{provider approves?}
+    D9 -- declined --> A6[NestJS API: mark the order PAYMENT_FAILED.<br/>Stock and points unchanged.]:::api
+    A6 --> U11[Next.js UI: keep the cart and offer retry]:::ui --> C12[Customer: see payment failed]:::customer --> S8((Kết thúc)):::terminal
+    D9 -- yes --> D10{ingredients still cover every cup?<br/>recipe x size x qty}
+    D10 -- out of stock --> A7[NestJS API: 409 OUT_OF_STOCK, rollback.<br/>Stock never below zero. Order not PAID.]:::api
+    A7 --> U12[Next.js UI: keep the cart]:::ui --> C13[Customer: see that the drink is unavailable]:::customer --> S9((Kết thúc)):::terminal
+    D10 -- yes --> A8[NestJS API, one transaction: payment SUCCESS,<br/>order PAID, take ingredients and toppings<br/>out of stock, record loyalty points]:::api
+    A8 --> U13[Next.js UI: clear the cart]:::ui --> C14[Customer: see the order code and status PAID]:::customer --> S10((Kết thúc)):::terminal
+
+    classDef customer fill:#FAF7F2,stroke:#6F4E37,color:#3B2A1E
+    classDef ui fill:#E8F1FB,stroke:#2F6CA8,color:#16324F
+    classDef api fill:#E7F0EC,stroke:#2E6B4F,color:#123326
+    classDef pay fill:#F1EAF8,stroke:#6B4C9A,color:#2E1F45
+    classDef terminal fill:#3B2A1E,stroke:#3B2A1E,color:#FFFFFF

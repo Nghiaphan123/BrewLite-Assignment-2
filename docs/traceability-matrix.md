@@ -15,15 +15,15 @@ The requirement IDs and task numbers below follow Assignment 2. Assignment 1 tas
 | FR-03 — Maintain a cart and see its total | SRS; `UC-CART`; [cart scenarios](requirements/scenarios.md) (carry-forward reference) | `apps/api/src/modules/cart/cart.controller.ts`; `apps/api/test/cart.e2e-spec.ts` |
 | FR-04 — Register, sign in, and use JWT authentication | SRS; `UC-AUTH`; [auth endpoints](architecture/api-contract.md) | `apps/api/src/modules/auth/auth.controller.ts`; `apps/api/test/auth.e2e-spec.ts` |
 | FR-05 — Place an order from the cart | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md); [order endpoint](architecture/api-contract.md) | `apps/api/src/modules/orders/orders.controller.ts`; `apps/api/src/modules/orders/pricing.ts` |
-| FR-06 — Pay with the mock Wallet or Card | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md); [checkout sequence](diagrams/sequence-checkout.puml) | `apps/api/src/modules/payments/payments.service.ts`; `apps/api/test/payments.e2e-spec.ts` |
+| FR-06 — Pay with the mock Wallet or Card | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md); [checkout sequence](diagrams/sequence/sequence-checkout.mmd) | `apps/api/src/modules/payments/payments.service.ts`; `apps/api/test/payments.e2e-spec.ts` |
 | FR-07 — Show confirmation and customer order history | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md) | `apps/web/src/app/orders/[id]/confirmation/page.tsx`; `apps/api/test/orders-read.e2e-spec.ts` |
-| FR-08 — Enforce legal order-state transitions | SRS; [order-state flow](diagrams/flows/flow-order-state-v1.mmd); ADR 0004 | `apps/api/test/order-state-machine.e2e-spec.ts`; `apps/api/src/modules/orders/` |
+| FR-08 — Enforce legal order-state transitions | SRS; [order-state flow](../archive/flows/flow-order-state-v1.mmd); ADR 0004 | `apps/api/test/order-state-machine.e2e-spec.ts`; `apps/api/src/modules/orders/` |
 | FR-09 — Validate input on the client and server | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md) | API DTO validation and the relevant order/payment request tests |
 | FR-10 — Make payment retries idempotent | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md); ADR 0004 | `apps/api/src/modules/payments/payments.service.ts`; `apps/api/test/payments.e2e-spec.ts` |
-| FR-11 — Prevent concurrent orders from overselling stock | SRS; [payment flow](diagrams/flows/flow-payment-v1.mmd); ADR 0004 | `apps/api/test/orders-concurrent-stock.e2e-spec.ts` |
+| FR-11 — Prevent concurrent orders from overselling stock | SRS; [payment flow](../archive/flows/flow-payment-v1.mmd); ADR 0004 | `apps/api/test/orders-concurrent-stock.e2e-spec.ts` |
 | FR-12 — Apply valid promotion codes | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md); API contract | Promotions and order API modules; `apps/api/test/payments.e2e-spec.ts` |
-| FR-13 — Accrue loyalty points after successful payment | SRS; [domain model](diagrams/class-domain.puml); ADR 0004 | `apps/api/prisma/schema.prisma`; `apps/api/src/modules/payments/payments.service.ts` |
-| FR-14 — Retry a failed payment on the same order | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md); [checkout sequence](diagrams/sequence-checkout.puml) | `apps/api/src/modules/payments/payments.service.ts`; `apps/api/test/payments.e2e-spec.ts` |
+| FR-13 — Accrue loyalty points after successful payment | SRS; [domain model](diagrams/class-domain.mmd); ADR 0004 | `apps/api/prisma/schema.prisma`; `apps/api/src/modules/payments/payments.service.ts` |
+| FR-14 — Retry a failed payment on the same order | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md); [checkout sequence](diagrams/sequence/sequence-checkout.mmd) | `apps/api/src/modules/payments/payments.service.ts`; `apps/api/test/payments.e2e-spec.ts` |
 
 ## 2. Non-functional requirements
 
@@ -33,8 +33,8 @@ The requirement IDs and task numbers below follow Assignment 2. Assignment 1 tas
 | NFR-02 — Protect credentials, orders, and secrets | SRS; [architecture overview](architecture/overview.md) §5 | Auth implementation and `apps/api/test/auth.e2e-spec.ts`; verify deployment and CI secret handling separately. |
 | NFR-03 — Usable mobile-first customer UI | SRS; [wireframes](design/wireframes.md) (carry-forward reference) | `apps/web` screens and `tests/e2e/menu-to-confirmation.spec.ts`; a recorded responsive/browser run is still required. |
 | NFR-04 — Provide an installable PWA shell | SRS; [architecture overview](architecture/overview.md) §2 | `apps/web/src/app/manifest.ts`; `apps/web/public/sw.js`. |
-| NFR-05 — Run, check, and deploy the stack | SRS; [architecture overview](architecture/overview.md) §§5–6; [deployment diagram](diagrams/deployment-production.puml) | `docker-compose.yml`, `apps/api/src/health/health.controller.ts`, `.github/workflows/ci.yml`. CI run, production deployment, health check, and public URL evidence remain open. |
-| NFR-06 — Keep money and prices consistent | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md); [domain model](diagrams/class-domain.puml) | `apps/api/src/modules/orders/pricing.ts`; order and payment implementation. |
+| NFR-05 — Run, check, and deploy the stack | SRS; [architecture overview](architecture/overview.md) §§5–6; [deployment diagram](diagrams/deployment-production.mmd) | `docker-compose.yml`, `apps/api/src/health/health.controller.ts`, `.github/workflows/ci.yml`. CI run, production deployment, health check, and public URL evidence remain open. |
+| NFR-06 — Keep money and prices consistent | SRS; [UC-01](requirements/use-case-uc01-place-and-pay.md); [domain model](diagrams/class-domain.mmd) | `apps/api/src/modules/orders/pricing.ts`; order and payment implementation. |
 | NFR-07 — Log failures without leaking secrets | SRS; [architecture overview](architecture/overview.md) §5 | API logging implementation; verify against the SRS acceptance criteria and recorded runtime logs. |
 | NFR-08 — Keep diagrams consistent with the SRS | SRS; Task 2 activity, sequence, and class diagrams | [Task 2 modeling index](diagrams/task2-modeling.md) and its linked diagrams. |
 
@@ -43,8 +43,8 @@ The requirement IDs and task numbers below follow Assignment 2. Assignment 1 tas
 | Assignment 2 task | Primary documents / evidence |
 | --- | --- |
 | Task 1 — Requirements | [Context and scope](requirements/context-and-scope.md), [SRS](requirements/srs.md), [UC-01](requirements/use-case-uc01-place-and-pay.md), system and checkout use-case diagrams |
-| Task 2 — Modeling | [Activity](diagrams/activity-order-flow.puml), [checkout sequence](diagrams/sequence-checkout.puml), and [domain class](diagrams/class-domain.puml) diagrams |
-| Task 3 — Architecture and deployment design | [Architecture overview](architecture/overview.md), [ADR 0007](architecture/adr/0007-hosting-platform.md), [production deployment diagram](diagrams/deployment-production.puml) |
+| Task 2 — Modeling | [Activity](diagrams/activity-order-flow.mmd), [checkout sequence](diagrams/sequence/sequence-checkout.mmd), and [domain class](diagrams/class-domain.mmd) diagrams |
+| Task 3 — Architecture and deployment design | [Architecture overview](architecture/overview.md), [ADR 0007](architecture/adr/0007-hosting-platform.md), [production deployment diagram](diagrams/deployment-production.mmd) |
 | Task 4 — Implementation and CI | Application under `apps/`, Docker Compose, and [CI evidence record](delivery/ci-evidence.md). Workflow files exist; recorded CI results remain open. |
 | Task 5 — Verification, deployment, and handover | API and browser test sources, [deployment guide](deployment.md), [release notes](delivery/release-notes.md), [Sprint Review](delivery/sprint-review.md), and [Sprint Retrospective](delivery/sprint-retrospective.md). Production and review evidence remain open. |
 

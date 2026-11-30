@@ -1,0 +1,31 @@
+---
+title: BrewLite – Đăng ký tài khoản
+---
+sequenceDiagram
+    autonumber
+    actor KH as Khách hàng
+    participant UI as Web (Next.js)
+    participant API as API (NestJS)
+    participant DB@{ "type" : "database", "alias" : "PostgreSQL" }
+    KH->>UI: Nhập họ tên, email, mật khẩu<br/>bấm "Đăng ký"
+    UI->>API: POST /auth/register<br/>{name, email, password}
+    API->>API: ValidationPipe kiểm tra RegisterDto<br/>(tên 2–80 ký tự, email hợp lệ,<br/>mật khẩu ≥ 8 ký tự có chữ và số)
+    alt dữ liệu không hợp lệ
+        API-->>UI: 400 Bad Request
+        UI-->>KH: Hiện lỗi tiếng Việt dưới form
+    else dữ liệu hợp lệ
+        API->>DB: Tìm user theo email (chữ thường)
+        DB-->>API: user | null
+        alt email đã tồn tại
+            API-->>UI: 409 EMAIL_TAKEN
+            UI-->>KH: "Email này đã được đăng ký."
+        else email mới
+            API->>API: bcrypt.hash(password)
+            API->>DB: INSERT users<br/>(name, email, passwordHash, loyaltyPoints = 0)
+            DB-->>API: user mới
+            API-->>UI: 201 {user} (không trả token)
+            UI-->>KH: "Đăng ký tài khoản thành công" + loading
+            UI->>UI: Chờ 1,5 giây, chuyển sang form<br/>Đăng nhập (giữ sẵn email)
+            UI-->>KH: "Tài khoản đã sẵn sàng. Vui lòng đăng nhập."
+        end
+    end

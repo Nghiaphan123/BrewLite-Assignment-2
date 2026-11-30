@@ -163,7 +163,7 @@ A switch to TypeORM after Phase 2 would require re-writing the schema, migration
 - [Setup](../../../archive/docs/setup.md) §3 (DB container), §6 (migrate + seed), §8 (Prisma Studio check), Troubleshooting (`P1001`, `P3005`, `prisma generate`).
 - [Product Backlog](../../requirements/product-backlog.md) Task 1 (ERD), Task 2 (products schema), Task 10c (stock locking).
 - [Scenarios](../../requirements/scenarios.md) S-ORD-6 (concurrent stock).
-- - ERD: [erd-core-v1.mmd](../../diagrams/erd/erd-core-v1.mmd) — the five-entity design this ADR validates against Prisma.
+- - ERD: [erd-core-v1.mmd](../../../archive/erd/erd-core-v1.mmd) — the five-entity design this ADR validates against Prisma.
 - Schema draft: `apps/api/prisma/schema.prisma` (validated with `npx prisma validate`; committed by Task 14.0).
 
 ---

@@ -2,25 +2,25 @@
 
 **Status:** Assignment 2, Task 3.1  
 **Owner:** team  
-**Related:** [ADR 0002](adr/0002-monorepo-two-apps.md), [ADR 0003](adr/0003-database-postgres-prisma.md), [ADR 0004](adr/0004-payment-mock-and-order-lifecycle.md), [ADR 0005](adr/0005-api-contract-conventions.md), [ADR 0006](adr/0006-ui-state-and-auth-token-storage.md), [ADR 0007](adr/0007-hosting-platform.md), [deployment diagram](../diagrams/deployment-production.puml), [SRS](../requirements/srs.md)
+**Related:** [ADR 0002](adr/0002-monorepo-two-apps.md), [ADR 0003](adr/0003-database-postgres-prisma.md), [ADR 0004](adr/0004-payment-mock-and-order-lifecycle.md), [ADR 0005](adr/0005-api-contract-conventions.md), [ADR 0006](adr/0006-ui-state-and-auth-token-storage.md), [ADR 0007](adr/0007-hosting-platform.md), [deployment diagram](../diagrams/deployment-production.mmd), [SRS](../requirements/srs.md)
 
 This is the architecture description for Assignment 2. It is a container view plus the decisions a reviewer needs. The older project-structure reference is retained in the [archive](../../archive/docs/architecture/architecture.md).
 
 ADRs 0001–0006 carry forward decisions and references from the earlier BrewLite work. They remain context for the shared implementation; their Assignment 1 task numbers and archived links are not Assignment 2 task evidence. Assignment 2's architecture deliverables are this overview, ADR 0007, and the deployment diagram.
 
-The production drawing is [deployment-production.puml](../diagrams/deployment-production.puml). It describes Render as chosen in ADR 0007. It is the intended layout. The services are not created yet, and this file does not invent a live URL.
+The production drawing is [deployment-production.mmd](../diagrams/deployment-production.mmd) (export: [deployment-production.svg](../diagrams/deployment-production.svg)). It describes Render as chosen in ADR 0007. The live services and URLs are in ADR 0007 and the [release notes](../delivery/release-notes.md).
 
 ## 1. Context
 
 A customer uses a phone browser to order a drink and pay with a simulated Wallet or Card. Counter staff do not get a screen. The payment provider is not a bank. It is a mock inside the API process.
 
-```text
-Customer browser
-    |  HTTPS
-    v
-Next.js web  -------- HTTPS / CORS -------->  NestJS API  --->  PostgreSQL
-                                                    |
-                                                    +--> mock payment (in-process)
+```mermaid
+flowchart LR
+    browser["Customer browser"] -- HTTPS --> web["Next.js web"]
+    browser -- "HTTPS / CORS<br/>(the browser calls the API directly)" --> api["NestJS API"]
+    web -. "NEXT_PUBLIC_API_URL<br/>baked in at build time" .-> api
+    api --> db[("PostgreSQL")]
+    api --> pay["Mock payment<br/>(in-process)"]
 ```
 
 The browser does not talk to the database. The web app does not call the database. Only the API does.
@@ -114,4 +114,4 @@ A pull request must not deploy. A tag or a protected branch deploy builds the im
 | Mock payment | §2, ADR 0004 |
 | Logging, health, configuration | §5 |
 | Trade-offs | §4 |
-| Deployment diagram of the real platform | [deployment-production.puml](../diagrams/deployment-production.puml), ADR 0007 |
+| Deployment diagram of the real platform | [deployment-production.mmd](../diagrams/deployment-production.mmd), ADR 0007 |

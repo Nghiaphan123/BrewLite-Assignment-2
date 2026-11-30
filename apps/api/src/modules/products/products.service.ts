@@ -17,9 +17,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma.service.js';
 import {
   RECIPE_STOCK_SELECT,
-  publicRecipe,
   stockFromRecipe,
-  type PublicRecipeLine,
   type RecipeStockRow,
 } from '../inventory/product-stock.js';
 
@@ -35,8 +33,6 @@ export type ProductListItem = {
   price: number;
   imageUrl: string;
   stock: number;
-  /** Recipe with live ingredient stock, so the web app can simulate the cart (preview only). */
-  recipe: PublicRecipeLine[];
 };
 
 export type ToppingItem = {
@@ -130,7 +126,6 @@ export class ProductsService {
       price: row.price,
       imageUrl: toAbsoluteImageUrl(row.imageUrl),
       stock: stockFromRecipe(row.recipeItems),
-      recipe: publicRecipe(row.recipeItems),
     };
   }
 

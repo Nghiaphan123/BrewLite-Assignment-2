@@ -24,7 +24,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma.service.js';
 import { toAbsoluteImageUrl } from '../products/products.service.js';
-import { publicRecipe, RECIPE_STOCK_SELECT, stockFromRecipe } from '../inventory/product-stock.js';
+import { RECIPE_STOCK_SELECT, stockFromRecipe } from '../inventory/product-stock.js';
 
 const MAX_QTY = 99;
 
@@ -127,7 +127,6 @@ export class CartService {
             // Stock is read live, so a cart saved days ago still shows that a
             // drink or a topping has run out before the customer pays.
             stock: stockFromRecipe(item.product.recipeItems),
-            recipe: publicRecipe(item.product.recipeItems),
           },
         };
       }),

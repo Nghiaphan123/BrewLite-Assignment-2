@@ -20,13 +20,13 @@ else admin
   UI --> QT: Mỗi đơn chỉ hiện các trạng thái kế tiếp hợp lệ\n(nextManualStatuses)
   QT -> UI: Chọn trạng thái mới (vd PAID → PREPARING)
   UI -> API: PATCH /admin/orders/:id/status {status}
-  API -> DB: BEGIN transaction; đọc order
+  API -> DB: BEGIN transaction; SELECT order FOR UPDATE
   API -> API: assertManualTransition(from, to):\nchặn PENDING / PAID / PAYMENT_FAILED bằng tay
   alt chuyển trạng thái sai
     API --> UI: 409 INVALID_STATE_TRANSITION
     UI --> QT: "Không thể thực hiện thao tác với\ntrạng thái hiện tại của đơn hàng."
   else PAID → CANCELLED
-    API -> DB: Trả lại nguyên liệu theo order_ingredients\n+ tồn kho topping, trừ lại điểm loyalty;\nstatus = CANCELLED
+    API -> DB: payment REFUNDED + refunded_at; trả lại nguyên liệu\n(order_ingredients) + topping; trừ điểm, ghi REVERSAL;\ntrả lượt dùng mã giảm giá; status = CANCELLED
     API --> UI: 200 {id, code, status}
   else hợp lệ (PAID → PREPARING → READY → COMPLETED)
     API -> DB: UPDATE orders SET status; COMMIT

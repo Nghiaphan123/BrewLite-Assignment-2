@@ -1,0 +1,35 @@
+@startuml customer-cancel-order-sequence-diagram
+title BrewLite – Khách tự hủy đơn và được hoàn tiền
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam sequenceMessageAlign left
+autonumber
+
+actor "Khách hàng" as KH
+participant "Web (Next.js)" as UI
+participant "API (NestJS)" as API
+database "PostgreSQL" as DB
+
+KH -> UI: Mở /orders/<id>, bấm "Hủy đơn & hoàn tiền"\n(chỉ hiện khi đơn PENDING / PAYMENT_FAILED / PAID)
+UI -> UI: Hộp xác nhận: số tiền được hoàn,\nđiểm thưởng sẽ bị trừ lại
+UI -> API: POST /orders/:code/cancel
+API -> API: JwtAuthGuard
+API -> DB: BEGIN; tìm order theo code;\nSELECT order FOR UPDATE
+alt không có đơn / đơn của người khác
+  API --> UI: 404 ORDER_NOT_FOUND
+else quán đã pha (PREPARING trở đi) / đã hủy
+  API --> UI: 409 INVALID_STATE_TRANSITION
+  UI --> KH: Báo lỗi, tải lại trạng thái mới
+else PENDING / PAYMENT_FAILED
+  API -> DB: Trả lượt dùng mã giảm giá;\nstatus = CANCELLED; COMMIT
+  API --> UI: 200 đơn, refund: null
+else PAID
+  API -> DB: payment REFUNDED + refunded_at
+  API -> DB: Trả lại nguyên liệu (order_ingredients)\n+ tồn kho topping
+  API -> DB: Trừ điểm thưởng, ghi loyalty_transactions\nREVERSAL (điểm âm)
+  API -> DB: Trả lượt dùng mã giảm giá;\nstatus = CANCELLED; COMMIT
+  API --> UI: 200 đơn, refund {method, amount, refundedAt}
+  UI --> KH: "Đã hủy đơn và hoàn tiền",\n"Đã hoàn X₫ về ví điện tử lúc ..."
+end
+note over KH, DB: Khoá dòng đơn nên khách hủy cùng lúc với quán chuyển PREPARING, hoặc bấm hủy hai lần, chỉ một thao tác thành công
+@enduml

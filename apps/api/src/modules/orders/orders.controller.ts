@@ -10,6 +10,7 @@
  *   Returns { id, code, status, subtotal, discountAmount, total, items }.
  * - GET /api/v1/orders/me — the caller's order history, newest first.
  * - GET /api/v1/orders/:code — owner-scoped detail. Not yours is 404.
+ * - POST /api/v1/orders/:code/cancel — the customer cancels their own order (refund if PAID).
  * - POST /api/v1/orders/:id/transition — drive a status change (internal/test).
  *   Returns { id, status }.
  *
@@ -96,6 +97,19 @@ export class OrdersController {
     @Req() req: { user: { id: string } },
   ) {
     return this.ordersService.findByCode(req.user.id, code);
+  }
+
+  /**
+   * The customer cancels their own order (refund if it was PAID). Allowed
+   * until the shop starts preparing it; see OrdersService.cancelByCustomer.
+   */
+  @Post(':code/cancel')
+  @HttpCode(HttpStatus.OK)
+  cancelMine(
+    @Param('code') code: string,
+    @Req() req: { user: { id: string } },
+  ) {
+    return this.ordersService.cancelByCustomer(req.user.id, code);
   }
 
   // Staff only: a customer must not move an order (for example PENDING -> PAID

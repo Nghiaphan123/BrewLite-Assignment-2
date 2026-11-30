@@ -37,7 +37,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma.service.js';
 import { Prisma } from '../../generated/prisma/client.js';
-import { OrderStatus } from '../../generated/prisma/enums.js';
+import { LoyaltyTransactionType, OrderStatus } from '../../generated/prisma/enums.js';
 import { assertManualTransition } from './order-state-machine.js';
 import { calculateUnitPrice } from './pricing.js';
 import { PromotionsService } from '../promotions/promotions.service.js';
@@ -74,6 +74,27 @@ function toOrderItemResponse(item: OrderItemWithDetails) {
       name: topping.topping.name,
       price: topping.unitPrice,
     })),
+  };
+}
+
+/** The refunded payment of a cancelled PAID order, if any. */
+const REFUND_PAYMENT = {
+  where: { status: 'REFUNDED' },
+  orderBy: { createdAt: 'desc' },
+  take: 1,
+  select: { method: true, amount: true, refundedAt: true, createdAt: true },
+} satisfies Prisma.Order$paymentsArgs;
+
+/** `refund` on order responses: null unless the order was paid and then cancelled. */
+function toRefundResponse(
+  payment: { method: string; amount: number; refundedAt: Date | null; createdAt: Date } | undefined,
+) {
+  if (!payment) return null;
+  return {
+    method: payment.method,
+    amount: payment.amount,
+    // Rows refunded before refunded_at was written have no time; the payment time is the best known.
+    refundedAt: payment.refundedAt ?? payment.createdAt,
   };
 }
 
@@ -238,11 +259,13 @@ export class OrdersService {
         total: true,
         createdAt: true,
         items: { include: orderItemDetails },
+        payments: REFUND_PAYMENT,
       },
     });
-    const items = orders.map((order) => ({
+    const items = orders.map(({ payments, ...order }) => ({
       ...order,
       items: order.items.map(toOrderItemResponse),
+      refund: toRefundResponse(payments[0]),
     }));
     return { items, total: items.length };
   }
@@ -256,24 +279,20 @@ export class OrdersService {
       where: { code },
       include: {
         items: { include: orderItemDetails },
+        // The latest attempt that took money: SUCCESS, or REFUNDED once the
+        // paid order was cancelled. A failed attempt is not a payment here.
         payments: {
-          where: { status: 'SUCCESS' },
+          where: { status: { in: ['SUCCESS', 'REFUNDED'] } },
           orderBy: { createdAt: 'desc' },
           take: 1,
         },
       },
     });
 
-    if (!order || order.userId !== userId) {
-      throw new NotFoundException({
-        statusCode: 404,
-        error: 'Not Found',
-        message: 'Order not found',
-        code: 'ORDER_NOT_FOUND',
-      });
-    }
+    if (!order || order.userId !== userId) this.orderNotFound('Order not found');
 
-    const paid = order.payments[0];
+    const latest = order.payments[0];
+    const paid = latest?.status === 'SUCCESS' ? latest : undefined;
     return {
       id: order.id,
       code: order.code,
@@ -287,40 +306,85 @@ export class OrdersService {
             loyaltyPointsEarned: loyaltyPointsFor(paid.amount),
           }
         : null,
+      refund: toRefundResponse(latest?.status === 'REFUNDED' ? latest : undefined),
       createdAt: order.createdAt,
     };
   }
 
+  /** Staff status change (admin page, POST /orders/:id/transition). */
   async transition(orderId: string, nextStatus: OrderStatus) {
     return this.prisma.$transaction(async (tx) => {
       // orders.id is a UUID column: a malformed id would make Postgres fail the
       // query (500). No order can have it, so it is answered like a missing order.
-      const order = UUID_PATTERN.test(orderId)
-        ? await tx.order.findUnique({ where: { id: orderId } })
-        : null;
+      const order = UUID_PATTERN.test(orderId) ? await this.lockOrder(tx, orderId) : null;
+      if (!order) this.orderNotFound(`Order ${orderId} not found`);
+      return this.applyTransition(tx, order, nextStatus);
+    });
+  }
 
-      if (!order) {
-        throw new NotFoundException({
-          statusCode: 404,
-          error: 'Not Found',
-          message: `Order ${orderId} not found`,
-          code: 'ORDER_NOT_FOUND',
-        });
-      }
+  /**
+   * The customer cancels their own order (POST /orders/:code/cancel).
+   * Same rules as the staff cancel: allowed from PENDING, PAYMENT_FAILED and
+   * PAID (refund), refused with 409 INVALID_STATE_TRANSITION once the shop
+   * has started (PREPARING and later) or the order is already cancelled.
+   * Another user's code is 404, like an unknown one. Returns the order detail.
+   */
+  async cancelByCustomer(userId: string, code: string) {
+    await this.prisma.$transaction(async (tx) => {
+      const found = await tx.order.findUnique({ where: { code }, select: { id: true, userId: true } });
+      if (!found || found.userId !== userId) this.orderNotFound('Order not found');
+      const order = (await this.lockOrder(tx, found.id))!;
+      await this.applyTransition(tx, order, 'CANCELLED');
+    });
+    return this.findByCode(userId, code);
+  }
 
-      // A person may take only the non-payment edges (PDF §9.1). PAID, PENDING
-      // and PAYMENT_FAILED are reached through POST /payments, which is the
-      // only place that decrements stock and accrues loyalty points.
-      assertManualTransition(order.status, nextStatus);
+  /**
+   * Locks the order row for the rest of the transaction, then reads it. A
+   * customer cancel and a staff change (or a payment) on the same order run
+   * one after the other, so a refund cannot race the barista's PREPARING.
+   */
+  private async lockOrder(tx: Prisma.TransactionClient, orderId: string) {
+    await tx.$queryRaw`SELECT 1 FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
+    return tx.order.findUnique({ where: { id: orderId } });
+  }
 
-      if (order.status === 'PAID' && nextStatus === 'CANCELLED') {
+  private async applyTransition(
+    tx: Prisma.TransactionClient,
+    order: { id: string; userId: string; status: OrderStatus; promoCode: string | null },
+    nextStatus: OrderStatus,
+  ) {
+    // A person may take only the non-payment edges (PDF §9.1). PAID, PENDING
+    // and PAYMENT_FAILED are reached through POST /payments, which is the
+    // only place that decrements stock and accrues loyalty points.
+    assertManualTransition(order.status, nextStatus);
+
+    if (nextStatus === 'CANCELLED') {
+      if (order.status === 'PAID') {
         await this.undoPayment(tx, order.id, order.userId);
       }
+      // The order took one use of its promotion code when it was created
+      // (PromotionsService.applyToOrder); a cancelled order gives it back.
+      if (order.promoCode) {
+        await tx.promotion.updateMany({
+          where: { code: order.promoCode, usedCount: { gt: 0 } },
+          data: { usedCount: { decrement: 1 } },
+        });
+      }
+    }
 
-      return tx.order.update({
-        where: { id: orderId },
-        data: { status: nextStatus },
-      });
+    return tx.order.update({
+      where: { id: order.id },
+      data: { status: nextStatus },
+    });
+  }
+
+  private orderNotFound(message: string): never {
+    throw new NotFoundException({
+      statusCode: 404,
+      error: 'Not Found',
+      message,
+      code: 'ORDER_NOT_FOUND',
     });
   }
 
@@ -328,8 +392,9 @@ export class OrdersService {
    * Cancelling a PAID order gives back what the payment took, in the same
    * transaction: the ingredients it took (as recorded in order_ingredients, so
    * a recipe changed since then does not matter), the topping stock it
-   * decremented and the loyalty points it accrued. The successful payment is
-   * marked REFUNDED (the gateway is a mock).
+   * decremented and the loyalty points it accrued (with a REVERSAL row in
+   * loyalty_transactions, so the history matches the balance). The successful
+   * payment is marked REFUNDED with the refund time (the gateway is a mock).
    */
   private async undoPayment(tx: Prisma.TransactionClient, orderId: string, userId: string) {
     const taken = await tx.orderIngredient.findMany({
@@ -363,7 +428,13 @@ export class OrdersService {
     const points = Math.min(loyaltyPointsFor(paid.amount), user?.loyaltyPoints ?? 0);
     if (points > 0) {
       await tx.user.update({ where: { id: userId }, data: { loyaltyPoints: { decrement: points } } });
+      await tx.loyaltyTransaction.create({
+        data: { userId, orderId, type: LoyaltyTransactionType.REVERSAL, points: -points },
+      });
     }
-    await tx.payment.update({ where: { id: paid.id }, data: { status: 'REFUNDED' } });
+    await tx.payment.update({
+      where: { id: paid.id },
+      data: { status: 'REFUNDED', refundedAt: new Date() },
+    });
   }
 }

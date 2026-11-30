@@ -1,6 +1,6 @@
 # Kiểm thử API bằng Postman (Assignment 2)
 
-Collection `BrewLite.postman_collection.json` kiểm thử toàn bộ API của Assignment 2, đường dẫn cơ sở `/api/v1`: **73 request, 134 kiểm tra tự động, chia 9 nhóm.**
+Collection `BrewLite.postman_collection.json` kiểm thử toàn bộ API của Assignment 2, đường dẫn cơ sở `/api/v1`: **79 request, 147 kiểm tra tự động, chia 9 nhóm.**
 
 Collection lấy từ bộ Postman của Assignment 1. Hai bản có cùng các route, chỉ khác tiền tố (`/api` và `/api/v1`), và tiền tố này nằm trong biến `{{baseUrl}}`. AS2 có thêm request `GET /health`.
 
@@ -13,14 +13,14 @@ Collection lấy từ bộ Postman của Assignment 1. Hai bản có cùng các 
 | 04 Giỏ hàng | Lưu giỏ (gộp dòng trùng), đọc, món không tồn tại, xóa giỏ, gọi khi không có token | FR-03 |
 | 05 Đặt đơn | Không có token, giỏ rỗng, size sai, số lượng 0, món lạ, đơn có mã giảm giá, giá client gửi lên bị bỏ qua | FR-05, FR-09, FR-12, NFR-06 |
 | 06 Thanh toán | Thiếu `Idempotency-Key`, `orderId` sai định dạng, thanh toán bằng Ví, gửi lại cùng key, cùng key khác nội dung, thanh toán lại đơn đã PAID | FR-06, FR-10 |
-| 07 Lịch sử đơn | Lịch sử, chi tiết theo mã, cộng điểm, chi tiết theo id trả 404, mã lạ, không có token, khách tự đổi trạng thái bị 403 | FR-07, FR-08, FR-13 |
+| 07 Lịch sử đơn | Lịch sử, chi tiết theo mã, cộng điểm, chi tiết theo id trả 404, mã lạ, không có token; khách tự hủy đơn đã thanh toán và được hoàn tiền, hủy lại bị 409, hủy mã lạ bị 404; khách tự đổi trạng thái bị 403 | FR-07, FR-08, FR-13 |
 | 08 Quản trị | Khách gọi bị 403; admin xem món kèm công thức và ghi lại công thức (công thức rỗng bị 400); xem nguyên liệu, nhập hàng, kiểm kê, lịch sử nhập, trùng tên nguyên liệu bị 409; giá và tồn kho topping; khóa/mở khóa tài khoản; tạo/tắt mã khuyến mãi; đổi trạng thái đơn PAID → PREPARING → READY → COMPLETED; chuyển sai bị 409; hủy đơn | Quản trị |
 
 ## Cách collection chạy
 
 - Mọi request dùng **Bearer `{{token}}`**. Request công khai đặt *No Auth*, request quản trị dùng `{{adminToken}}`.
 - Các request chạy nối tiếp và truyền dữ liệu cho nhau qua biến của collection (`productId`, `token`, `orderId`, `orderCode`…), nên phải **chạy cả collection theo đúng thứ tự**.
-- Mỗi lần chạy tự đăng ký một tài khoản `postman_…@brewlite.test`, tạo 2 đơn hàng và 1 mã khuyến mãi `POSTMAN…` (sau đó tắt mã này).
+- Mỗi lần chạy tự đăng ký một tài khoản `postman_…@brewlite.test`, tạo 3 đơn hàng (một đơn được khách tự hủy và hoàn tiền) và 1 mã khuyến mãi `POSTMAN…` (sau đó tắt mã này).
   - Công thức, giá và tồn kho topping chỉ được ghi lại đúng giá trị cũ. Nguyên liệu được nhập thêm 1 đơn vị rồi kiểm kê về đúng số cũ, nên mỗi lần chạy để lại một phiếu nhập ghi chú `Postman` trong lịch sử nhập hàng.
   - Tài khoản test bị khóa rồi được mở khóa lại.
   - Chạy nhiều lần trên cùng một database vẫn đạt.
@@ -48,7 +48,7 @@ Chạy từ thư mục `assignment-2`:
 npx -y newman@6 run docs/testing/postman/BrewLite.postman_collection.json -e docs/testing/postman/BrewLite.local.postman_environment.json
 ```
 
-Kết quả ngày 01/12/2026 trên AS2 ở máy, sau khi chuyển sang tồn kho theo nguyên liệu: **73 request, 134/134 kiểm tra đạt**. Chạy lại lần hai trên cùng database vẫn đạt.
+Kết quả ngày 01/12/2026 trên AS2 ở máy, sau khi chuyển sang tồn kho theo nguyên liệu: **79 request, 147/147 kiểm tra đạt** (đã gồm phần khách tự hủy đơn). Chạy lại lần hai trên cùng database vẫn đạt.
 
 ## Lưu ý
 

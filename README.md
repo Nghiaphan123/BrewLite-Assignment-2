@@ -16,7 +16,7 @@ BrewLite is a mobile-first web app for ordering coffee at a counter. A customer 
 | Account      | Register (name, email, password) and sign in with JWT; the profile shows loyalty points, past orders, password change                                                                                 |
 | Checkout     | Apply a promotion code, pay by Wallet or Card; the "Thanh toán" button shows the total                                                                                                                |
 | Payment      | Success marks the order `PAID` and takes each cup's ingredients (by recipe and size) and topping stock; failure marks it `PAYMENT_FAILED` and keeps the cart so the customer can retry                                                      |
-| Confirmation | The order code, status and items; order history at `/orders`                                                                                                                                          |
+| Confirmation | The order code, status and items; order history at `/orders`; the customer can cancel an order until the shop starts preparing it (a paid order is refunded)                                                                                                                                          |
 | Admin        | `/admin`: drink recipes, ingredients with goods receipts and stock counts, topping stock and price, block / open user accounts, create and cancel promotion codes, order status changes that follow the state machine                                     |
 
 ## Tech stack
@@ -145,7 +145,7 @@ npm run build
 
 The e2e tests use a separate database (`brewlite_test`, created automatically), so demo data is not touched.
 
-**Postman / Newman:** [docs/testing/postman](docs/testing/postman/README.md) contains a collection of 73 requests and 134 checks for the local stack (`http://localhost:3001/api/v1`). Run it with `npx -y newman@6 run docs/testing/postman/BrewLite.postman_collection.json -e docs/testing/postman/BrewLite.local.postman_environment.json`. Do not run it against production: it creates users, orders and promotions.
+**Postman / Newman:** [docs/testing/postman](docs/testing/postman/README.md) contains a collection of 79 requests and 147 checks for the local stack (`http://localhost:3001/api/v1`). Run it with `npx -y newman@6 run docs/testing/postman/BrewLite.postman_collection.json -e docs/testing/postman/BrewLite.local.postman_environment.json`. Do not run it against production: it creates users, orders and promotions.
 
 ### Order business-rule test sources
 

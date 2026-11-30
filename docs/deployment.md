@@ -185,7 +185,7 @@ Chỉ làm các bước dưới đây nếu repo hoặc package là private (Ren
    - `DATABASE_URL`: Internal Database URL ở bước 10.3.
    - `JWT_SECRET`: chuỗi ngẫu nhiên **từ 32 ký tự trở lên**. API từ chối khởi động nếu thiếu hoặc ngắn hơn.
    - `PAYMENT_MOCK_MODE`: `success`.
-   - `CORS_ORIGIN`: tạm để trống, điền ở bước 10.6.
+   - `CORS_ORIGIN` và `WEB_ORIGIN`: tạm để trống, điền ở bước 10.6.
 4. **Advanced → Health Check Path:** `/api/v1/health`.
 5. **Deploy Web Service.** Lúc khởi động, container tự chạy `prisma migrate deploy` để tạo bảng, rồi mới chạy API.
 6. Ghi lại URL công khai của API, dạng `https://brewlite-api-xxxx.onrender.com`. Mở `<URL>/api/v1/health` để kiểm tra: kết quả phải là `{"status":"ok","version":"v1"}`.
@@ -205,7 +205,9 @@ Image tạo ở bước 10.1 chưa biết URL của API, nên trang web lúc nà
 
 ### 10.6. Nối web với API, thêm secrets, phát hành
 
-1. Trên `brewlite-api`, mục **Environment**: đặt `CORS_ORIGIN` = URL web ở bước 10.5.4, không có dấu `/` ở cuối.
+1. Trên `brewlite-api`, mục **Environment**: đặt **cả hai** biến bằng URL web ở bước 10.5.4, không có dấu `/` ở cuối:
+   - `CORS_ORIGIN`: cho phép trình duyệt từ web gọi API.
+   - `WEB_ORIGIN`: API ghép biến này vào trước đường dẫn ảnh (`/images/products/1.jpg`) khi trả dữ liệu món ([`toAbsoluteImageUrl`](../apps/api/src/modules/products/products.service.ts)). Thiếu biến này thì API trả ảnh dạng `http://localhost:3000/...` và trên production ảnh không hiện.
 2. GitHub → repo → **Settings → Secrets and variables → Actions → New repository secret**, tạo 4 secret:
 
    | Tên | Giá trị |
@@ -248,5 +250,6 @@ Image tạo ở bước 10.1 chưa biết URL của API, nên trang web lúc nà
 - **Deploy báo lỗi `imageUrl`:** chỉ tag được phép khác. Host, owner và tên image phải giống hệt image lúc tạo service.
 - **API không lên, log báo `JWT_SECRET must be set…`:** `JWT_SECRET` thiếu hoặc ngắn hơn 32 ký tự.
 - **API không lên, log báo lỗi migrate hoặc `P1001`:** `DATABASE_URL` sai, hoặc database khác vùng với API (khi đó URL nội bộ không dùng được).
+- **Menu hiện chữ nhưng không hiện ảnh món:** thiếu `WEB_ORIGIN` trên `brewlite-api` (API trả ảnh dạng `http://localhost:3000/...`). Đặt `WEB_ORIGIN` = URL web rồi lưu; không cần deploy lại web.
 - **Web mở được nhưng báo lỗi mạng hoặc CORS:** `CORS_ORIGIN` khác URL web, hoặc image web được build khi `API_PUBLIC_ORIGIN` chưa đúng. Sửa secret rồi gắn tag mới.
 - **Lần mở đầu tiên rất chậm:** service gói free ngủ sau một thời gian không có truy cập. Trước buổi demo, mở URL web và `/api/v1/health` trước vài phút.

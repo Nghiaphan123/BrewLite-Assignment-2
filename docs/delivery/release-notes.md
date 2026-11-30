@@ -1,9 +1,24 @@
 # Release notes
 
-**Status:** No production release.  
+**Status:** v1.0.0 released to production on Render (2026-11-30).  
 **Related:** [ADR 0007](../architecture/adr/0007-hosting-platform.md), [deployment guide](../deployment.md), [CI evidence](ci-evidence.md)
 
-This file is the place for a release. It is not a release. No tag has been deployed to Render, and no production URL exists. Do not add a fake version here to satisfy the handover checklist.
+This file records real releases only. Do not add a fake version here to satisfy the handover checklist.
+
+## v1.0.0 — 2026-11-30
+
+- Commit SHA: `40d8c7cbc610b236d3ea4ee31588e8a7e5417d26` (merge of pull request #1 into `main`)
+- Web image: `ghcr.io/nghiaphan123/brewlite-web:40d8c7cbc610b236d3ea4ee31588e8a7e5417d26`
+- API image: `ghcr.io/nghiaphan123/brewlite-api:40d8c7cbc610b236d3ea4ee31588e8a7e5417d26`
+- Web URL: https://brewlite-web-nzn9.onrender.com
+- API URL: https://brewlite-api-qana.onrender.com/api/v1
+- Health URL: https://brewlite-api-qana.onrender.com/api/v1/health → `200 {"status":"ok","version":"v1"}`
+- Pipeline: `CD` run [46390901203](https://github.com/Nghiaphan123/BrewLite-Assignment-2/actions/runs/46390901203) on tag `v1.0.0`, all steps green (build, push, deploy API, deploy web, smoke test). The first images were pushed by a `push_only` run, [46374385876](https://github.com/Nghiaphan123/BrewLite-Assignment-2/actions/runs/46374385876).
+- Migration: succeeded (`prisma migrate deploy` on API start). Seed run once by hand: 30 products, 5 toppings, 11 users, 2 promotions.
+- Checked after release: `GET /products` returns 30 items; `admin@brewlite.vn` logs in with role `ADMIN`; logging in with `admin` instead of an email returns `400`; CORS preflight from the web origin returns `204`.
+- Platform: Render Free instances (sleep when idle, about 50 s cold start) and a Free PostgreSQL database that expires 30 days after creation.
+- Rollback tag, if this release was rolled back: —
+- What changed: email-only login, no startup admin, `JWT_SECRET` of 32+ characters required; Next.js 16.4.5; `cd.yml` `push_only` bootstrap; Render runbook in deployment.md §10.
 
 ## When a release is real
 
@@ -17,7 +32,7 @@ A release note may be added only after all of these are true:
 
 ## Unreleased
 
-Nothing is listed. The next note should use this shape:
+Nothing is listed. A new note should use this shape:
 
 ```text
 ## <tag> — <date>

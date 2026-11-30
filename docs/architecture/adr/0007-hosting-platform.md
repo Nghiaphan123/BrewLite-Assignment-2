@@ -47,6 +47,8 @@ Rules that follow:
 
 The production URL is assigned when the Render services are created. Until then, documents say `https://<web-service>.onrender.com` and `https://<api-service>.onrender.com` rather than inventing a live address.
 
+**Update 2026-11-30:** the services exist and v1.0.0 is live: web `https://brewlite-web-nzn9.onrender.com`, API `https://brewlite-api-qana.onrender.com/api/v1`, region Singapore, free instances. See [release notes](../../delivery/release-notes.md).
+
 ## Consequences
 
 ### Positive

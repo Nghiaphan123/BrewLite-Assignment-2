@@ -312,11 +312,16 @@ describe('Integration Test: Frontend <-> Backend API', () => {
 
   it('mã giảm giá không hợp lệ: báo lỗi tiếng Việt và không áp dụng', async () => {
     useCartStore.getState().addItem({ id: 'p1', name: 'Latte', price: 45000, imageUrl: '' }, 'S', [], 1);
-    vi.spyOn(global, 'fetch').mockResolvedValueOnce({
-      ok: false,
-      status: 404,
-      json: async () => ({ message: 'Promotion X not found', code: 'PROMO_NOT_FOUND' }),
-    } as Response);
+    // Trang giỏ cũng gọi GET /products để lấy tồn kho mới; chỉ lệnh gọi mã giảm giá trả 404.
+    vi.spyOn(global, 'fetch').mockImplementation(async (input) =>
+      String(input).includes('/promotions/validate')
+        ? ({
+            ok: false,
+            status: 404,
+            json: async () => ({ message: 'Promotion X not found', code: 'PROMO_NOT_FOUND' }),
+          } as Response)
+        : ({ ok: true, json: async () => ({ items: [], total: 0 }) } as Response),
+    );
 
     render(<CartPage />);
     fireEvent.change(screen.getByTestId('promo-input'), { target: { value: 'sai' } });

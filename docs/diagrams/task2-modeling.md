@@ -4,13 +4,15 @@
 **Owner:** team  
 **Related:** [UC-01](../requirements/use-case-uc01-place-and-pay.md), [SRS](../requirements/srs.md), [ADR 0004](../architecture/adr/0004-payment-mock-and-order-lifecycle.md), [schema](../../apps/api/prisma/schema.prisma)
 
-These notes say how to read the three Task 2 diagrams. The PlantUML file is the source. The SVG beside it is the export. If they disagree, the `.puml` wins.
+These notes say how to read the three Task 2 diagrams. The PlantUML file is the source. The SVG beside it is the export. If they disagree, the `.puml` wins. The ERD and the ingredient flow are Mermaid (`.mmd`) files exported with `@mermaid-js/mermaid-cli`; the ERD follows `apps/api/prisma/schema.prisma`. The previous ERD (v1, before ingredients) is in `archive/erd`.
 
 | Diagram | Source | Export | Task |
 | --- | --- | --- | --- |
 | Activity, end-to-end order | [activity-order-flow.puml](activity-order-flow.puml) | [activity-order-flow.svg](activity-order-flow.svg) | 2.1 |
 | Sequence, UC-01 | [sequence-checkout.puml](sequence-checkout.puml) | [sequence-checkout.svg](sequence-checkout.svg) | 2.2 |
 | Domain classes | [class-domain.puml](class-domain.puml) | [class-domain.svg](class-domain.svg) | 2.3 |
+| ERD, ingredient-based stock | [erd/erd-core-v3.mmd](erd/erd-core-v3.mmd) | [erd/erd-core-v3.svg](erd/erd-core-v3.svg) | 2.3 |
+| Flow, buying a drink with ingredient stock | [flows/flow-buy-drink-ingredients.mmd](flows/flow-buy-drink-ingredients.mmd) | [flows/flow-buy-drink-ingredients.svg](flows/flow-buy-drink-ingredients.svg) | 2.1 |
 
 ## Rules these diagrams follow
 

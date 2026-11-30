@@ -1,0 +1,44 @@
+%% Luồng mua nước theo nguyên liệu (PR #10).
+%% Khớp với: modules/inventory/recipe.ts (amountPerCup, ingredientUsage, cupsAvailable),
+%% PaymentsService.processPayment, OrdersService (huỷ đơn PAID), InventoryService (nhập hàng).
+%% Một ly không có tồn kho riêng: số ly còn bán được = min(tồn nguyên liệu / lượng cho 1 ly size S).
+%% Size M dùng 125 %, size L 150 % lượng gam/ml (làm tròn lên); nguyên liệu tính theo cái không đổi.
+%% Trừ nguyên liệu: UPDATE có điều kiện stock >= lượng cần, theo thứ tự id nguyên liệu (tránh deadlock).
+
+flowchart TD
+    subgraph KHACH["Khách mua nước"]
+        A["Xem menu<br/>GET /products"] --> B["API tính số ly còn pha được<br/>min(tồn / lượng 1 ly S) của từng nguyên liệu<br/>món chưa có công thức = 0 ly"]
+        B --> C{Còn ly?}
+        C -- Không --> C0["Hiện 'Hết hàng',<br/>không cho thêm vào giỏ"]
+        C -- Có --> D["Chọn size S / M / L, topping, số lượng<br/>thêm vào giỏ"]
+        D --> E["Đặt đơn<br/>POST /orders → đơn PENDING<br/>chưa trừ kho"]
+        E --> F["Thanh toán<br/>POST /payments + Idempotency-Key"]
+    end
+
+    subgraph TT["Transaction thanh toán"]
+        F --> G["Khoá đơn<br/>SELECT ... FOR UPDATE"]
+        G --> H{Mock thành công?}
+        H -- Không --> H0["Đơn PAYMENT_FAILED<br/>không trừ kho, giữ giỏ để thử lại"]
+        H -- Có --> I["Lấy công thức từng món<br/>(recipe_items)"]
+        I --> J{Món nào<br/>chưa có công thức?}
+        J -- Có --> X["409 OUT_OF_STOCK<br/>rollback toàn bộ"]
+        J -- Không --> K["Tính lượng cần cho cả đơn<br/>lượng 1 ly × hệ số size × số ly<br/>cộng dồn theo nguyên liệu"]
+        K --> L["Với từng nguyên liệu (theo id):<br/>UPDATE ingredients SET stock = stock - cần<br/>WHERE stock >= cần"]
+        L --> M{Đủ hết?}
+        M -- Thiếu một nguyên liệu --> X
+        M -- Đủ --> N["Lưu order_ingredients<br/>(lượng đã lấy của đơn)"]
+        N --> O["Trừ topping, cộng điểm thưởng,<br/>Payment SUCCESS, đơn PAID"]
+    end
+
+    O --> P["Quầy pha chế:<br/>PREPARING → READY → COMPLETED"]
+    O -. Admin huỷ đơn PAID .-> Q["Trả lại đúng lượng trong order_ingredients<br/>trả topping, trừ lại điểm, Payment REFUNDED<br/>đơn CANCELLED"]
+
+    subgraph ADMIN["Admin quản lý kho nguyên liệu"]
+        R["Nhập hàng<br/>POST /admin/ingredients/:id/receipts"] --> R1["Tạo ingredient_receipts<br/>stock = stock + quantity"]
+        S["Kiểm kê, đặt ngưỡng cảnh báo<br/>PATCH /admin/ingredients/:id"]
+        T["Sửa công thức món<br/>PUT /admin/products/:id/recipe"]
+    end
+
+    R1 -. tồn kho tăng .-> B
+    S -. tồn kho đổi .-> B
+    T -. số ly còn pha được đổi .-> B

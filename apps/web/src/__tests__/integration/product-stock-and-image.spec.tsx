@@ -77,7 +77,7 @@ describe('Trang chi tiết sản phẩm: ảnh món (mục 6) và tồn kho (m�
 
     const plus = await screen.findByRole('button', { name: 'Tăng số lượng' });
     fireEvent.click(plus);
-    expect(screen.getByTestId('detail-qty')).toHaveTextContent('2');
+    expect(screen.getByTestId('detail-qty')).toHaveValue(2);
     expect(plus).toBeDisabled(); // 3 trong kho − 1 trong giỏ = tối đa 2
   });
 

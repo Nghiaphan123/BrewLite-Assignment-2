@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { CartItem, Product, Promotion, SizeOption, Topping } from '@/types';
 import { calculateDiscount, calculateLineTotal, calculateUnitPrice } from '@/features/product/pricing';
+import { MAX_LINE_QTY } from '@/features/product/ingredients';
 
 interface CartState {
   items: CartItem[];
@@ -12,6 +13,8 @@ interface CartState {
   removeItem: (cartItemId: string) => void;
   setPromotion: (promotion: Promotion | null) => void;
   clearCart: () => void;
+  /** Cập nhật thông tin món (giá, tồn kho, công thức) theo dữ liệu mới tải từ API. */
+  refreshProducts: (products: Product[]) => void;
   getTotalItems: () => number;
   getSubtotal: () => number;
   getDiscount: () => number;
@@ -38,7 +41,7 @@ export const useCartStore = create<CartState>()(
           const existingIndex = state.items.findIndex((i) => i.cartItemId === cartItemId);
           if (existingIndex > -1) {
             const updated = [...state.items];
-            const newQty = updated[existingIndex].qty + qty;
+            const newQty = Math.min(updated[existingIndex].qty + qty, MAX_LINE_QTY);
             updated[existingIndex] = {
               ...updated[existingIndex],
               qty: newQty,
@@ -53,9 +56,9 @@ export const useCartStore = create<CartState>()(
             product,
             size,
             toppings,
-            qty,
+            qty: Math.min(qty, MAX_LINE_QTY),
             unitPrice,
-            lineTotal: unitPrice * qty,
+            lineTotal: unitPrice * Math.min(qty, MAX_LINE_QTY),
           };
           return { items: [...state.items, newItem] };
         });
@@ -66,13 +69,14 @@ export const useCartStore = create<CartState>()(
           if (qty <= 0) {
             return { items: state.items.filter((i) => i.cartItemId !== cartItemId) };
           }
+          const capped = Math.min(qty, MAX_LINE_QTY);
           return {
             items: state.items.map((item) =>
               item.cartItemId === cartItemId
                 ? {
                     ...item,
-                    qty,
-                    lineTotal: calculateLineTotal(item.product.price, item.size, item.toppings, qty),
+                    qty: capped,
+                    lineTotal: calculateLineTotal(item.product.price, item.size, item.toppings, capped),
                   }
                 : item
             ),
@@ -89,6 +93,19 @@ export const useCartStore = create<CartState>()(
       setPromotion: (promotion) => set({ promotion, promoCode: promotion?.code ?? '' }),
 
       clearCart: () => set({ items: [], promoCode: '', promotion: null }),
+
+      refreshProducts: (products) => {
+        const byId = new Map(products.map((product) => [product.id, product]));
+        set((state) => ({
+          items: state.items.map((item) => {
+            const fresh = byId.get(item.product.id);
+            if (!fresh) return item;
+            const product = { ...item.product, ...fresh, toppings: item.product.toppings };
+            const unitPrice = calculateUnitPrice(product.price, item.size, item.toppings);
+            return { ...item, product, unitPrice, lineTotal: unitPrice * item.qty };
+          }),
+        }));
+      },
 
       getTotalItems: () => get().items.reduce((sum, item) => sum + item.qty, 0),
 

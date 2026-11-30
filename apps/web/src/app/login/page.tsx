@@ -152,11 +152,11 @@ function LoginForm() {
               )}
               <div>
                 <label htmlFor="auth-email" className="block text-sm font-bold uppercase text-black">
-                  Email hoặc tên đăng nhập
+                  Email
                 </label>
                 <input
                   id="auth-email"
-                  type="text"
+                  type="email"
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}

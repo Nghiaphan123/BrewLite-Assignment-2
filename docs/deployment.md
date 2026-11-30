@@ -124,4 +124,127 @@ docker compose up --build -d
 
 ## 9. Ghi chú production
 
-Runbook này chỉ nhắm đến phát triển cục bộ và demo học thuật. Triển khai công khai cần TLS, bí mật được quản lý, mạng cơ sở dữ liệu bị hạn chế, sao lưu, giám sát, tích hợp thanh toán thật, và cấu hình nền tảng production đã được review.
+Mục 1–8 chỉ nhắm đến phát triển cục bộ và demo học thuật. Triển khai công khai được mô tả ở mục 10, theo [ADR 0007](architecture/adr/0007-hosting-platform.md).
+
+## 10. Triển khai production trên Render (web, API, PostgreSQL)
+
+Cả ba thành phần chạy trên **một tài khoản Render**. GitHub Actions ([`cd.yml`](../.github/workflows/cd.yml)) build image, đẩy lên GHCR với tag là SHA của commit, rồi yêu cầu Render chạy image đó.
+
+| Thành phần | Loại trên Render | Image |
+| --- | --- | --- |
+| `brewlite-db` | PostgreSQL | Do Render quản lý; chỉ dùng URL nội bộ |
+| `brewlite-api` | Web Service | `ghcr.io/<owner>/brewlite-api:<sha>` |
+| `brewlite-web` | Web Service | `ghcr.io/<owner>/brewlite-web:<sha>` |
+
+`<owner>` là tên tài khoản hoặc tổ chức GitHub chứa repo, viết thường (ví dụ `nghiaphan123`).
+
+### 10.1. Đẩy image lần đầu (bắt buộc trước khi tạo service)
+
+Render chỉ tạo được service từ một image đã tồn tại, và các lần deploy sau chỉ được đổi tag. Vì vậy phải có image trên GHCR trước.
+
+1. Commit và push `cd.yml` lên `main`.
+2. GitHub → repo → tab **Actions** → **CD** → **Run workflow** → tick **push_only** → **Run workflow**.
+3. Run xanh nghĩa là GHCR đã có `brewlite-api:<sha>` và `brewlite-web:<sha>`. Xem ở repo → mục **Packages** bên phải trang chủ. Ghi lại `<sha>`: đó là commit đã chạy, hiện trong trang run.
+
+### 10.2. Token GitHub để Render kéo image private
+
+Image trên GHCR mặc định là private.
+
+1. GitHub → avatar → **Settings → Developer settings → Personal access tokens → Tokens (classic) → Generate new token (classic)**.
+2. Đặt tên `render-ghcr-pull`, chỉ tick quyền **`read:packages`**, chọn hạn dùng, rồi **Generate token**.
+3. Render → **Workspace Settings → Container Registry Credentials → Add credential**:
+   - **Registry:** GitHub.
+   - **Username:** tên GitHub của bạn.
+   - **Personal Access Token:** dán token vừa tạo.
+
+   Token chỉ hiện một lần: dán thẳng vào Render, không lưu vào file hay chat.
+
+### 10.3. Tạo database
+
+1. Render → **New → Postgres**:
+   - **Name:** `brewlite-db`.
+   - **Database:** `brewlite`.
+   - **Region:** Singapore.
+   - **PostgreSQL Version:** 17.
+2. Chọn gói:
+   - **Free** hết hạn **30 ngày** sau khi tạo. Có thêm 14 ngày để nâng cấp, sau đó Render xóa database cùng toàn bộ dữ liệu. Nếu dùng gói Free, hãy tạo database **trong vòng 30 ngày trước buổi chấm**, hoặc nâng lên gói trả phí nhỏ nhất.
+3. Sau khi tạo xong, copy **Internal Database URL** (dùng ở bước 10.4). Không dùng External URL cho API.
+
+### 10.4. Tạo service API
+
+1. Render → **New → Web Service** → **Existing Image**:
+   - **Image URL:** `ghcr.io/<owner>/brewlite-api:<sha>` (SHA từ bước 10.1).
+   - **Credential:** chọn credential ở bước 10.2.
+2. Cấu hình service:
+   - **Name:** `brewlite-api`.
+   - **Region:** Singapore, cùng vùng với database thì mới dùng được URL nội bộ.
+   - **Instance type:** Free hoặc trả phí.
+3. **Environment Variables:**
+   - `DATABASE_URL`: Internal Database URL ở bước 10.3.
+   - `JWT_SECRET`: chuỗi ngẫu nhiên **từ 32 ký tự trở lên**. API từ chối khởi động nếu thiếu hoặc ngắn hơn.
+   - `PAYMENT_MOCK_MODE`: `success`.
+   - `CORS_ORIGIN`: tạm để trống, điền ở bước 10.6.
+4. **Advanced → Health Check Path:** `/api/v1/health`.
+5. **Deploy Web Service.** Lúc khởi động, container tự chạy `prisma migrate deploy` để tạo bảng, rồi mới chạy API.
+6. Ghi lại URL công khai của API, dạng `https://brewlite-api-xxxx.onrender.com`. Mở `<URL>/api/v1/health` để kiểm tra: kết quả phải là `{"status":"ok","version":"v1"}`.
+
+### 10.5. Tạo service web
+
+1. Render → **New → Web Service** → **Existing Image**:
+   - **Image URL:** `ghcr.io/<owner>/brewlite-web:<sha>`.
+   - **Credential:** chọn credential ở bước 10.2.
+2. Cấu hình service:
+   - **Name:** `brewlite-web`.
+   - **Region:** Singapore.
+3. Không cần biến môi trường nào. URL của API được gắn vào image lúc build (bước 10.6).
+4. **Deploy Web Service**, rồi ghi lại URL web, dạng `https://brewlite-web-xxxx.onrender.com`.
+
+Image tạo ở bước 10.1 chưa biết URL của API, nên trang web lúc này **chưa gọi được API**. Bước 10.6 sẽ sửa.
+
+### 10.6. Nối web với API, thêm secrets, phát hành
+
+1. Trên `brewlite-api`, mục **Environment**: đặt `CORS_ORIGIN` = URL web ở bước 10.5.4, không có dấu `/` ở cuối.
+2. GitHub → repo → **Settings → Secrets and variables → Actions → New repository secret**, tạo 4 secret:
+
+   | Tên | Giá trị |
+   | --- | --- |
+   | `RENDER_API_KEY` | Render → Account Settings → **API Keys** → Create API Key |
+   | `RENDER_API_SERVICE_ID` | ID của `brewlite-api` (dạng `srv-…`, nằm trong URL dashboard của service) |
+   | `RENDER_WEB_SERVICE_ID` | ID của `brewlite-web` |
+   | `API_PUBLIC_ORIGIN` | URL công khai của API ở bước 10.4.6, **không** có `/api/v1` |
+
+3. Phát hành bằng cách gắn tag:
+
+   ```powershell
+   git tag v1.0.0
+   git push origin v1.0.0
+   ```
+
+   `cd.yml` sẽ:
+   1. Build lại image web, gắn `NEXT_PUBLIC_API_URL = API_PUBLIC_ORIGIN/api/v1` vào lúc build.
+   2. Đẩy cả hai image lên GHCR.
+   3. Yêu cầu Render deploy hai image đó.
+   4. Gọi `/api/v1/health` tối đa 12 lần.
+
+4. Nạp dữ liệu mẫu một lần, chạy từ máy cá nhân trong `apps/api`. Dùng **External Database URL** của `brewlite-db` (Render → database → **Connect**). Chuỗi kết nối được dán vào mà không hiện lên màn hình:
+
+   ```powershell
+   $s = Read-Host -AsSecureString 'Render External DATABASE_URL'
+   $env:DATABASE_URL = [Net.NetworkCredential]::new('', $s).Password
+   npm run db:seed
+   Remove-Item Env:DATABASE_URL
+   ```
+
+5. Mở URL web, đăng nhập `admin@brewlite.vn` hoặc một khách demo, rồi đi hết luồng từ menu đến xác nhận đơn.
+6. Ghi URL web, URL API, tag và SHA vào [release-notes.md](delivery/release-notes.md) và README.
+
+### 10.7. Rollback và xử lý sự cố
+
+- **Rollback:** Render → service → **Manual Deploy → Deploy an existing image**, rồi nhập tag SHA trước đó. Có thể làm tương tự bằng cách chạy lại `cd.yml` trên tag cũ. Migration đã chạy thì không bị đảo ngược.
+- **`Missing GitHub secret: …`:** thiếu secret ở bước 10.6.2. Thêm xong, mở run → **Re-run jobs**.
+- **Render báo không kéo được image (`unauthorized`):** credential ở bước 10.2 sai, hoặc token thiếu quyền `read:packages` hay đã hết hạn.
+- **Deploy báo lỗi `imageUrl`:** chỉ tag được phép khác. Host, owner và tên image phải giống hệt image lúc tạo service.
+- **API không lên, log báo `JWT_SECRET must be set…`:** `JWT_SECRET` thiếu hoặc ngắn hơn 32 ký tự.
+- **API không lên, log báo lỗi migrate hoặc `P1001`:** `DATABASE_URL` sai, hoặc database khác vùng với API (khi đó URL nội bộ không dùng được).
+- **Web mở được nhưng báo lỗi mạng hoặc CORS:** `CORS_ORIGIN` khác URL web, hoặc image web được build khi `API_PUBLIC_ORIGIN` chưa đúng. Sửa secret rồi gắn tag mới.
+- **Lần mở đầu tiên rất chậm:** service gói free ngủ sau một thời gian không có truy cập. Trước buổi demo, mở URL web và `/api/v1/health` trước vài phút.

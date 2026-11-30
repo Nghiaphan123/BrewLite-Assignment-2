@@ -62,6 +62,8 @@ The production URL is assigned when the Render services are created. Until then,
 - `NEXT_PUBLIC_API_URL` is fixed at build time, so the web image cannot be promoted to another API URL without a rebuild.
 - Two public services mean two origins and a CORS setting that must match exactly.
 - GHCR plus Render is more moving parts than "connect the repo and let Render build". The extra part is intentional.
+- A free Render PostgreSQL database expires 30 days after creation (then a 14-day grace period before deletion). Create it within 30 days of grading, or use a paid plan.
+- Render creates an image-backed service only from an existing image, and a deploy may change only the tag. The first images are pushed by running `cd.yml` by hand with `push_only` (deployment.md §10.1).
 
 ### Gaps this decision does not close
 

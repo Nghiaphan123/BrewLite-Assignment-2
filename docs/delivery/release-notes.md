@@ -35,4 +35,4 @@ Nothing is listed. The next note should use this shape:
 
 ## Rollback
 
-Rollback is not a second release note that pretends the bad release did not happen. Record the SHA that was redeployed, who did it, and whether the database migration was backward compatible. A migration that already ran is not undone by deploying an older image. See [deployment.md](../deployment.md) §12.
+Rollback is not a second release note that pretends the bad release did not happen. Record the SHA that was redeployed, who did it, and whether the database migration was backward compatible. A migration that already ran is not undone by deploying an older image. See [deployment.md](../deployment.md) §10.7.

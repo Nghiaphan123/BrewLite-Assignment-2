@@ -12,6 +12,10 @@ export default defineConfig({
     hookTimeout: 30000,
     globalSetup: ['./test/setup/global-setup.ts'],
     // E2E rows never reach the database used for local development and demos.
-    env: { DATABASE_URL: e2eDatabaseUrl() },
+    // The API refuses to start without a JWT_SECRET of 32+ characters.
+    env: {
+      DATABASE_URL: e2eDatabaseUrl(),
+      JWT_SECRET: process.env.JWT_SECRET ?? 'e2e-only-jwt-secret-not-used-anywhere-else',
+    },
   },
 });

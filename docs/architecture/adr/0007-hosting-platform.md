@@ -49,6 +49,10 @@ The production URL is assigned when the Render services are created. Until then,
 
 **Update 2026-11-30, release trigger:** `main` is protected (pull request required; the three CI checks must pass; admins included; no force-push). `cd.yml` now runs automatically when the `CI` workflow succeeds on a push to `main` (`workflow_run`), and it builds the exact commit CI tested. A merged pull request therefore deploys without a manual step (continuous deployment). A `v*` tag and a manual run still work, for marking a version or redeploying an older commit.
 
+**Update 2026-11-30, Render builds both services:** after pull requests #6 and #7, the image-backed services stopped starting new images reliably. `brewlite-web` timed out on four deploys in a row ("no open ports detected", once "Image pull failed"), and `brewlite-api` showed the same symptom on three deploys, although the same images started before and after. The failing web image started in about 20 s on a developer machine limited to 512 MB and 0.1 CPU, its runtime configuration matched the last good image, and its GHCR layers downloaded. The fault is in how Render starts image-backed services, intermittently; on the free plan there is no zero-downtime deploy, so each failed start was an outage.
+
+Both services were recreated as Docker services that Render builds from this public repository: `brewlite-api-build` (root directory `apps/api`, https://brewlite-api-build.onrender.com) and `brewlite-web-build` (root directory `apps/web`, https://brewlite-web-build.onrender.com). Auto-deploy is off on both. `NEXT_PUBLIC_API_URL` is a Render environment variable on the web service; Render passes environment variables to `docker build` as build arguments. `cd.yml` still builds both images and pushes them to GHCR tagged with the commit SHA (the registry record of each release), then asks Render to build and deploy that same `commitId` on both services and waits until both deploys are live before the health check. Rule 2 above changes accordingly: GHCR holds the release images, and Render builds the running containers from the same commit. Rollback is a Render rollback to the previous deploy, or a redeploy of the previous commit.
+
 **Update 2026-11-30:** the services exist and v1.0.0 is live: web `https://brewlite-web-nzn9.onrender.com`, API `https://brewlite-api-qana.onrender.com/api/v1`, region Singapore, free instances. See [release notes](../../delivery/release-notes.md).
 
 ## Consequences
@@ -67,7 +71,7 @@ The production URL is assigned when the Render services are created. Until then,
 - Two public services mean two origins and a CORS setting that must match exactly.
 - GHCR plus Render is more moving parts than "connect the repo and let Render build". The extra part is intentional.
 - A free Render PostgreSQL database expires 30 days after creation (then a 14-day grace period before deletion). Create it within 30 days of grading, or use a paid plan.
-- Render creates an image-backed service only from an existing image, and a deploy may change only the tag. The first images are pushed by running `cd.yml` by hand with `push_only` (deployment.md §10.1).
+- (Before 2026-11-30) Render created an image-backed service only from an existing image, and a deploy could change only the tag; the first images were pushed by running `cd.yml` by hand with `push_only`. The Render-built services do not need this.
 
 ### Gaps this decision does not close
 

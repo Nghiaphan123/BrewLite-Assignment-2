@@ -24,14 +24,18 @@ else key đã dùng (userId, key)
     API --> UI: 200 kết quả cũ, replayed: true (không trừ tiền lần 2)
   end
 else key mới
-  API -> DB: BEGIN transaction; đọc order + items + topping
+  API -> DB: BEGIN transaction; SELECT order FOR UPDATE;\nđọc order + items + topping
   API -> API: Kiểm tra chủ đơn; PAYMENT_FAILED → PENDING;\nassertTransition(PENDING → PAID | PAYMENT_FAILED)
   alt mock thanh toán thành công
-    loop mỗi dòng món
-      API -> DB: UPDATE products SET stock -= qty, version += 1\nWHERE id = ? AND version = ? (optimistic lock)
+    API -> DB: Đọc recipe_items của các món trong đơn
+    API -> API: ingredientUsage: lượng cần = công thức × size\n(M 125 %, L 150 %) × số ly, cộng dồn cả đơn
+    loop mỗi nguyên liệu (theo thứ tự id)
+      API -> DB: UPDATE ingredients SET stock -= lượng cần\nWHERE id = ? AND stock ≥ lượng cần
     end
+    API -> DB: INSERT order_ingredients (lượng đã trừ)
     API -> DB: UPDATE toppings SET stock -= số phần\nWHERE stock ≥ số phần
-    alt hết hàng hoặc bị người khác mua trước
+    alt thiếu nguyên liệu / topping, món chưa có công thức,
+hoặc bị người khác mua trước
       API --> UI: 409 OUT_OF_STOCK (rollback, đơn giữ PENDING)
     end
     API -> DB: Cộng điểm loyalty = floor(total / 1000)\n+ ghi loyalty_transactions (EARN)

@@ -3,7 +3,7 @@ import request from 'supertest';
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { createE2EApp } from './setup/e2e-app.js';
-import { seedProduct, seedUser, seedOrder } from './setup/fixtures.js';
+import { productStock, seedProduct, seedUser, seedOrder } from './setup/fixtures.js';
 import { loginAs } from './setup/auth.js';
 import { PrismaService } from '../src/common/prisma.service.js';
 
@@ -13,7 +13,9 @@ import { PrismaService } from '../src/common/prisma.service.js';
  * Scenario: scenarios.md S-ORD-6.
  *
  * Two parallel payments for the last unit: exactly one succeeds, the other is
- * rejected with 409 OUT_OF_STOCK, final stock is 0, version incremented once.
+ * rejected with 409 OUT_OF_STOCK, and the stock ends at 0. A drink has no stock of
+ * its own: it is made from ingredients, so "the last unit" is the last portion
+ * of an ingredient, and two different drinks sharing it race for it too.
  *
  * IMPORTANT: this test must NOT wrap the two requests in a single transaction.
  * It uses Promise.all on two independent HTTP requests with two different users
@@ -46,12 +48,14 @@ describe('Concurrent stock (graded test c)', () => {
   * "đặt đồng thời không vượt quá tồn kho".
   *
   * Two parallel payments for the last unit. Exactly one must succeed (PAID),
-  * the other must be rejected with 409 OUT_OF_STOCK. Final stock must be 0,
-  * and Product.version must be 1 (exactly one successful decrement).
+  * the other must be rejected with 409 OUT_OF_STOCK. Final stock must be 0
+  * (exactly one successful decrement).
   *
   * The two requests use different users and different idempotency keys, so
   * this is a genuine race for stock, not an idempotency replay. The
-  * optimistic lock (where: { id, version }) is what serializes them.
+  * conditional UPDATE (where: { id, stock: { gte: needed } }) is what
+  * serializes them: Postgres locks the ingredient row, and the second UPDATE
+  * re-reads the stock and matches nothing.
   */
   it('two parallel payments for stock 1: one PAID, one 409 OUT_OF_STOCK, stock 0', async () => {
     const product = await seedProduct(prisma, { stock: 1, price: 35000 });
@@ -78,9 +82,7 @@ describe('Concurrent stock (graded test c)', () => {
     expect(paid).toHaveLength(1);
     expect(outOfStock).toHaveLength(1);
 
-    const productAfter = await prisma.product.findUnique({ where: { id: product.id } });
-    expect(productAfter?.stock).toBe(0);
-    expect(productAfter?.version).toBe(1); // exactly one successful decrement
+    expect(await productStock(prisma, product.id)).toBe(0); // exactly one successful decrement
 
     // Exactly one order is PAID
     const ordersAfter = await prisma.order.findMany({ where: { id: { in: [orderA.id, orderB.id] } } });
@@ -91,7 +93,7 @@ describe('Concurrent stock (graded test c)', () => {
   /**
   * Graded test (c), case 2 — same requirement, three-way race.
   * Stock 2, three parallel payments: exactly two PAID, one rejected,
-  * final stock 0, version 2. Proves the lock holds under contention beyond
+  * final stock 0. Proves the lock holds under contention beyond
   * the two-request case.
   */
   it('three parallel payments for stock 2: exactly two PAID, one rejected', async () => {
@@ -122,8 +124,53 @@ describe('Concurrent stock (graded test c)', () => {
     expect(paid).toHaveLength(2);
     expect(rejected).toHaveLength(1);
 
-    const productAfter = await prisma.product.findUnique({ where: { id: product.id } });
-    expect(productAfter?.stock).toBe(0);
-    expect(productAfter?.version).toBe(2);
+    expect(await productStock(prisma, product.id)).toBe(0);
+  });
+
+  /**
+  * Graded test (c), case 3 — the ingredient model's own race.
+  * Two different drinks share one ingredient (20 g of coffee per size S cup,
+  * so 25 g for the size M cups seedOrder makes; 30 g in stock: enough for one
+  * cup of either, not both). Two parallel payments, one for each drink:
+  * exactly one PAID, one 409 OUT_OF_STOCK, and the stock never goes below
+  * zero (5 g left).
+  */
+  it('two drinks sharing the last coffee: exactly one PAID, stock never negative', async () => {
+    const coffee = await prisma.ingredient.create({
+      data: { id: randomUUID(), name: `E2E shared coffee ${randomUUID()}`, unit: 'GRAM', stock: 30 },
+    });
+    const [black, milk] = await Promise.all(
+      ['E2E đen', 'E2E sữa'].map((name) =>
+        prisma.product.create({
+          data: {
+            id: randomUUID(),
+            name,
+            price: 35000,
+            imageUrl: 'https://example.com/x.jpg',
+            recipeItems: { create: { ingredientId: coffee.id, amount: 20 } },
+          },
+        }),
+      ),
+    );
+    // seedOrder makes size M lines: 25 g of coffee per cup.
+    const orderA = await seedOrder(prisma, userAId, black.id, { qty: 1 });
+    const orderB = await seedOrder(prisma, userBId, milk.id, { qty: 1 });
+
+    const results = await Promise.all([
+      request(app.getHttpServer())
+        .post('/api/v1/payments')
+        .set('Authorization', `Bearer ${tokenA}`)
+        .set('Idempotency-Key', randomUUID())
+        .send({ orderId: orderA.id, method: 'WALLET' }),
+      request(app.getHttpServer())
+        .post('/api/v1/payments')
+        .set('Authorization', `Bearer ${tokenB}`)
+        .set('Idempotency-Key', randomUUID())
+        .send({ orderId: orderB.id, method: 'WALLET' }),
+    ]);
+
+    expect(results.filter((r) => r.status === 200 && r.body.status === 'PAID')).toHaveLength(1);
+    expect(results.filter((r) => r.status === 409 && r.body.code === 'OUT_OF_STOCK')).toHaveLength(1);
+    expect((await prisma.ingredient.findUniqueOrThrow({ where: { id: coffee.id } })).stock).toBe(5);
   });
 });

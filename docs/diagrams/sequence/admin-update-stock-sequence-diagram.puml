@@ -1,5 +1,5 @@
 @startuml admin-update-stock-sequence-diagram
-title BrewLite – Admin sửa tồn kho món / topping
+title BrewLite – Admin nhập hàng và kiểm kê nguyên liệu
 skinparam shadowing false
 skinparam backgroundColor #FFFFFF
 skinparam sequenceMessageAlign left
@@ -10,20 +10,25 @@ participant "Web (Next.js)" as UI
 participant "API (NestJS)" as API
 database "PostgreSQL" as DB
 
-QT -> UI: Tab Tồn kho món (hoặc Topping)
-UI -> API: GET /admin/products | GET /admin/toppings
+QT -> UI: Tab "Nguyên liệu & Nhập hàng"
+UI -> API: GET /admin/ingredients\n+ GET /admin/ingredient-receipts
 API -> API: JwtAuthGuard + AdminGuard
-API --> UI: 200 danh sách kèm tồn kho
-UI --> QT: StockTable: mức tồn (hết / sắp hết / còn)
-QT -> UI: Nhập số tồn kho mới, bấm Lưu
-UI -> API: PATCH /admin/products/:id/stock {stock}\n(hoặc /admin/toppings/:id/stock)
-API -> API: Validate DTO: stock là số nguyên ≥ 0
-API -> DB: Tìm món / topping theo id
-alt không tồn tại
-  API --> UI: 404 PRODUCT_NOT_FOUND | TOPPING_NOT_FOUND
-else tồn tại
-  API -> DB: UPDATE stock (món: tăng version để\ngiữ optimistic lock)
-  API --> UI: 200 bản ghi đã cập nhật
-  UI --> QT: Thông báo đã lưu, cập nhật mức tồn
+API --> UI: 200 nguyên liệu (tồn, ngưỡng, lowStock)\n+ lịch sử phiếu nhập
+UI --> QT: IngredientPanel: mức tồn (hết / sắp hết / còn)
+alt Nhập hàng
+  QT -> UI: Số lượng, thành tiền, ghi chú; bấm "Lưu phiếu nhập"
+  UI -> API: POST /admin/ingredients/:id/receipts\n{quantity, cost, note}
+  API -> API: Validate DTO: quantity nguyên ≥ 1, cost ≥ 0
+  API -> DB: BEGIN; INSERT ingredient_receipts (admin);\nUPDATE ingredients SET stock += quantity; COMMIT
+  API --> UI: 201 {receipt, ingredient}
+  UI --> QT: Cập nhật tồn kho, thêm dòng lịch sử nhập
+else Kiểm kê
+  QT -> UI: Nhập số đếm thực tế; bấm "Lưu số kiểm kê"
+  UI -> API: PATCH /admin/ingredients/:id {stock}
+  API -> DB: UPDATE ingredients SET stock = số đếm
+  API --> UI: 200 nguyên liệu
+else id không tồn tại / sai định dạng
+  API --> UI: 404 INGREDIENT_NOT_FOUND
 end
+note over QT, DB: Menu tự cập nhật: số ly còn pha được của mọi món dùng nguyên liệu này được tính lại từ tồn kho
 @enduml

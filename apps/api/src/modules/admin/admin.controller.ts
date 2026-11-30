@@ -2,8 +2,13 @@
  * AdminController — HTTP surface for admin operations.
  *
  * Endpoints:
- * - GET /api/v1/admin/products
- * - PATCH /api/v1/admin/products/:id/stock
+ * - GET /api/v1/admin/products              (drinks with recipe and cups left)
+ * - PUT /api/v1/admin/products/:id/recipe
+ * - GET /api/v1/admin/ingredients
+ * - POST /api/v1/admin/ingredients
+ * - PATCH /api/v1/admin/ingredients/:id       (stock count, low-stock threshold)
+ * - POST /api/v1/admin/ingredients/:id/receipts (goods receipt: adds to stock)
+ * - GET /api/v1/admin/ingredient-receipts
  * - GET /api/v1/admin/toppings
  * - PATCH /api/v1/admin/toppings/:id/stock
  * - PATCH /api/v1/admin/toppings/:id/price
@@ -20,8 +25,10 @@ import {
   Get,
   Post,
   Patch,
+  Put,
   Param,
   Body,
+  Req,
   UseGuards,
   HttpCode,
   HttpStatus,
@@ -31,7 +38,11 @@ import { AdminGuard } from '../../common/guards/admin.guard.js';
 import { AdminService } from './admin.service.js';
 import { CreatePromotionDto } from './dto/create-promotion.dto.js';
 import { UpdateToppingStockDto } from './dto/update-topping-stock.dto.js';
-import { UpdateProductStockDto } from './dto/update-product-stock.dto.js';
+import { CreateIngredientDto } from './dto/create-ingredient.dto.js';
+import { UpdateIngredientDto } from './dto/update-ingredient.dto.js';
+import { CreateIngredientReceiptDto } from './dto/create-ingredient-receipt.dto.js';
+import { UpdateRecipeDto } from './dto/update-recipe.dto.js';
+import { InventoryService } from '../inventory/inventory.service.js';
 import { UpdateToppingPriceDto } from './dto/update-topping-price.dto.js';
 import { SetUserBlockedDto } from './dto/set-user-blocked.dto.js';
 import { SetPromotionActiveDto } from './dto/set-promotion-active.dto.js';
@@ -40,20 +51,58 @@ import { UpdateOrderStatusDto } from './dto/update-order-status.dto.js';
 @Controller('admin')
 @UseGuards(JwtAuthGuard, AdminGuard)
 export class AdminController {
-  constructor(private readonly adminService: AdminService) { }
+  constructor(
+    private readonly adminService: AdminService,
+    private readonly inventoryService: InventoryService,
+  ) { }
 
-  // ------------------- Products (drink stock)
+  // ------------------- Drinks and recipes
   @Get('products')
   listProducts() {
-    return this.adminService.listProducts();
+    return this.inventoryService.listProducts();
   }
 
-  @Patch('products/:id/stock')
-  updateProductStock(
+  @Put('products/:id/recipe')
+  replaceRecipe(
     @Param('id') id: string,
-    @Body() dto: UpdateProductStockDto,
+    @Body() dto: UpdateRecipeDto,
   ) {
-    return this.adminService.updateProductStock(id, dto.stock);
+    return this.inventoryService.replaceRecipe(id, dto.items);
+  }
+
+  // ------------------- Ingredients and goods receipts
+  @Get('ingredients')
+  listIngredients() {
+    return this.inventoryService.listIngredients();
+  }
+
+  @Post('ingredients')
+  @HttpCode(HttpStatus.CREATED)
+  createIngredient(@Body() dto: CreateIngredientDto) {
+    return this.inventoryService.createIngredient(dto);
+  }
+
+  @Patch('ingredients/:id')
+  updateIngredient(
+    @Param('id') id: string,
+    @Body() dto: UpdateIngredientDto,
+  ) {
+    return this.inventoryService.updateIngredient(id, dto);
+  }
+
+  @Post('ingredients/:id/receipts')
+  @HttpCode(HttpStatus.CREATED)
+  receiveIngredient(
+    @Param('id') id: string,
+    @Body() dto: CreateIngredientReceiptDto,
+    @Req() req: { user?: { id: string } },
+  ) {
+    return this.inventoryService.receiveIngredient(id, req.user?.id, dto);
+  }
+
+  @Get('ingredient-receipts')
+  listIngredientReceipts() {
+    return this.inventoryService.listReceipts();
   }
 
   // ------------------- Toppings

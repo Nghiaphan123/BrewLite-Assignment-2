@@ -8,9 +8,10 @@
  * Contract (api-contract.md §11.1):
  * - get: 200 { items, promoCode }; a user with no saved cart gets an empty one.
  * - replace: 200 with the same shape. Unknown product is 404 PRODUCT_NOT_FOUND.
- * - Each line carries the current stock of its drink (product.stock) and of
- *   each topping (toppings[].stock), so the web app can warn about a sold-out
- *   item in a saved cart. The payment is still the step that enforces stock.
+ * - Each line carries the current stock of its drink (product.stock, the cups
+ *   its recipe can still make from ingredient stock) and of each topping
+ *   (toppings[].stock), so the web app can warn about a sold-out item in a
+ *   saved cart. The payment is still the step that enforces stock.
  *
  * Pricing:
  * - Nothing here is a price the customer pays. POST /orders computes the total
@@ -23,6 +24,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma.service.js';
 import { toAbsoluteImageUrl } from '../products/products.service.js';
+import { RECIPE_STOCK_SELECT, stockFromRecipe } from '../inventory/product-stock.js';
 
 const MAX_QTY = 99;
 
@@ -35,7 +37,7 @@ interface CartItemInput {
 
 const cartInclude = {
   items: {
-    include: { product: true },
+    include: { product: { include: { recipeItems: RECIPE_STOCK_SELECT } } },
     orderBy: { id: 'asc' },
   },
 } as const;
@@ -124,7 +126,7 @@ export class CartService {
             imageUrl: toAbsoluteImageUrl(item.product.imageUrl),
             // Stock is read live, so a cart saved days ago still shows that a
             // drink or a topping has run out before the customer pays.
-            stock: item.product.stock,
+            stock: stockFromRecipe(item.product.recipeItems),
           },
         };
       }),

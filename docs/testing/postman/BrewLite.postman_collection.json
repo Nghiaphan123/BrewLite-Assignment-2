@@ -1990,7 +1990,7 @@
           ]
         },
         {
-          "name": "Danh sách tồn kho sản phẩm",
+          "name": "Danh sách món kèm công thức",
           "request": {
             "method": "GET",
             "header": [],
@@ -2013,7 +2013,8 @@
                   "type": "string"
                 }
               ]
-            }
+            },
+            "description": "Món không có tồn kho riêng: stock là số ly size S còn pha được, tính từ công thức và tồn kho nguyên liệu."
           },
           "event": [
             {
@@ -2025,16 +2026,27 @@
                   "",
                   "const p = pm.response.json().find(x => x.id === pm.collectionVariables.get(\"productId\"));",
                   "pm.test(\"Có sản phẩm đang test\", () => pm.expect(p).to.exist);",
-                  "pm.collectionVariables.set(\"productStock\", p.stock);"
+                  "pm.test(\"Món có công thức gồm nguyên liệu, đơn vị, lượng\", () => {",
+                  "  pm.expect(p.recipe).to.be.an(\"array\").that.is.not.empty;",
+                  "  p.recipe.forEach(r => {",
+                  "    pm.expect(r).to.include.keys(\"ingredientId\", \"name\", \"unit\", \"amount\", \"ingredientStock\");",
+                  "    pm.expect([\"GRAM\", \"MILLILITER\", \"PIECE\"]).to.include(r.unit);",
+                  "    pm.expect(r.amount).to.be.a(\"number\").above(0);",
+                  "  });",
+                  "});",
+                  "pm.test(\"stock là số nguyên ≥ 0\", () => pm.expect(Number.isInteger(p.stock) && p.stock >= 0).to.be.true);",
+                  "pm.collectionVariables.set(\"productStock\", p.stock);",
+                  "pm.collectionVariables.set(\"productRecipe\", JSON.stringify(p.recipe.map(r => ({ ingredientId: r.ingredientId, amount: r.amount }))));",
+                  "pm.collectionVariables.set(\"ingredientId\", p.recipe[0].ingredientId);"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Cập nhật tồn kho (giữ nguyên số lượng)",
+          "name": "Ghi lại công thức (giữ nguyên)",
           "request": {
-            "method": "PATCH",
+            "method": "PUT",
             "header": [
               {
                 "key": "Content-Type",
@@ -2042,7 +2054,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/admin/products/{{productId}}/stock",
+              "raw": "{{baseUrl}}/admin/products/{{productId}}/recipe",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -2050,7 +2062,7 @@
                 "admin",
                 "products",
                 "{{productId}}",
-                "stock"
+                "recipe"
               ]
             },
             "auth": {
@@ -2065,14 +2077,14 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"stock\": {{productStock}}\n}",
+              "raw": "{\n  \"items\": {{productRecipe}}\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             },
-            "description": "Ghi lại đúng số tồn kho hiện tại để không làm đổi dữ liệu."
+            "description": "Ghi lại đúng công thức hiện tại để không làm đổi dữ liệu."
           },
           "event": [
             {
@@ -2082,16 +2094,19 @@
                 "exec": [
                   "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
                   "",
-                  "pm.test(\"Tồn kho không đổi\", () => pm.expect(pm.response.json().stock).to.eql(Number(pm.collectionVariables.get(\"productStock\"))));"
+                  "const body = pm.response.json();",
+                  "const before = JSON.parse(pm.collectionVariables.get(\"productRecipe\"));",
+                  "pm.test(\"Công thức không đổi\", () => pm.expect(body.recipe.length).to.eql(before.length));",
+                  "pm.test(\"Số ly còn pha được không đổi\", () => pm.expect(body.stock).to.eql(Number(pm.collectionVariables.get(\"productStock\"))));"
                 ]
               }
             }
           ]
         },
         {
-          "name": "Tồn kho âm → 400",
+          "name": "Công thức rỗng → 400",
           "request": {
-            "method": "PATCH",
+            "method": "PUT",
             "header": [
               {
                 "key": "Content-Type",
@@ -2099,7 +2114,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/admin/products/{{productId}}/stock",
+              "raw": "{{baseUrl}}/admin/products/{{productId}}/recipe",
               "host": [
                 "{{baseUrl}}"
               ],
@@ -2107,7 +2122,7 @@
                 "admin",
                 "products",
                 "{{productId}}",
-                "stock"
+                "recipe"
               ]
             },
             "auth": {
@@ -2122,7 +2137,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"stock\": -1\n}",
+              "raw": "{\n  \"items\": []\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -2137,6 +2152,320 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Danh sách nguyên liệu",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/ingredients",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "ingredients"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const i = pm.response.json().find(x => x.id === pm.collectionVariables.get(\"ingredientId\"));",
+                  "pm.test(\"Có nguyên liệu trong công thức của món đang test\", () => pm.expect(i).to.exist);",
+                  "pm.test(\"Nguyên liệu có tồn kho, ngưỡng cảnh báo, số món dùng\", () => {",
+                  "  pm.expect(i).to.include.keys(\"name\", \"unit\", \"stock\", \"lowStockThreshold\", \"lowStock\", \"usedInProducts\");",
+                  "  pm.expect(i.usedInProducts).to.be.above(0);",
+                  "});",
+                  "pm.collectionVariables.set(\"ingredientStock\", i.stock);",
+                  "pm.collectionVariables.set(\"ingredientName\", i.name);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Nhập hàng nguyên liệu (+1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/ingredients/{{ingredientId}}/receipts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "ingredients",
+                "{{ingredientId}}",
+                "receipts"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity\": 1,\n  \"cost\": 0,\n  \"note\": \"Postman\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Phiếu nhập cộng thêm vào tồn kho. Request kiểm kê ngay sau đưa tồn kho về số cũ."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Tồn kho tăng đúng số lượng nhập\", () => pm.expect(body.ingredient.stock).to.eql(Number(pm.collectionVariables.get(\"ingredientStock\")) + 1));",
+                  "pm.test(\"Phiếu nhập được lưu\", () => pm.expect(body.receipt).to.include({ quantity: 1, note: \"Postman\" }));",
+                  "pm.collectionVariables.set(\"receiptId\", body.receipt.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Kiểm kê: đưa tồn kho về số cũ",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/ingredients/{{ingredientId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "ingredients",
+                "{{ingredientId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"stock\": {{ingredientStock}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "pm.test(\"Tồn kho về đúng số cũ\", () => pm.expect(pm.response.json().stock).to.eql(Number(pm.collectionVariables.get(\"ingredientStock\"))));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Nhập hàng số lượng 0 → 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/ingredients/{{ingredientId}}/receipts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "ingredients",
+                "{{ingredientId}}",
+                "receipts"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lịch sử nhập hàng",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/ingredient-receipts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "ingredient-receipts"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const r = pm.response.json().find(x => x.id === pm.collectionVariables.get(\"receiptId\"));",
+                  "pm.test(\"Có phiếu nhập vừa tạo, kèm người nhập\", () => {",
+                  "  pm.expect(r).to.exist;",
+                  "  pm.expect(r.ingredientId).to.eql(pm.collectionVariables.get(\"ingredientId\"));",
+                  "  pm.expect(r.createdBy).to.be.a(\"string\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Thêm nguyên liệu trùng tên → 409",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/ingredients",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "ingredients"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"{{ingredientName}}\",\n  \"unit\": \"GRAM\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"code INGREDIENT_NAME_EXISTS\", () => pm.expect(pm.response.json().code).to.eql(\"INGREDIENT_NAME_EXISTS\"));"
                 ]
               }
             }
@@ -3116,6 +3445,31 @@
     },
     {
       "key": "newPromoId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "productRecipe",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ingredientId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ingredientName",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "ingredientStock",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "receiptId",
       "value": "",
       "type": "string"
     }

@@ -3,7 +3,7 @@ import request from 'supertest';
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { createE2EApp } from './setup/e2e-app.js';
-import { seedProduct, seedUser, seedOrder } from './setup/fixtures.js';
+import { productStock, seedProduct, seedUser, seedOrder } from './setup/fixtures.js';
 import { loginAs } from './setup/auth.js';
 import { PrismaService } from '../src/common/prisma.service.js';
 
@@ -37,11 +37,11 @@ describe('POST /api/v1/payments idempotency (graded test b)', () => {
   * - both return 200 (the second is a replay, not an error),
   * - share the same paymentId,
   * - leave exactly one Payment row,
-  * - decrement stock exactly once.
+  * - take the ingredients out of stock exactly once.
   *
   * This is the case that races: both requests can pass the outer findUnique,
-  * and the loser either hits P2002 (unique constraint) or sees the stock
-  * already decremented (OUT_OF_STOCK). The service handles both as replays.
+  * and the second waits on the order row lock, then finds the order PAID with
+  * a payment under the same key (or hits P2002 on the key). Both are replays.
   */
   it('same Idempotency-Key + same body -> one payment, same paymentId', async () => {
     const product = await seedProduct(prisma, { stock: 10 });
@@ -73,8 +73,7 @@ describe('POST /api/v1/payments idempotency (graded test b)', () => {
     expect(payments[0].status).toBe('SUCCESS');
 
     // Stock decremented exactly once
-    const productAfter = await prisma.product.findUnique({ where: { id: product.id } });
-    expect(productAfter?.stock).toBe(10 - order.items[0].qty);
+    expect(await productStock(prisma, product.id)).toBe(10 - order.items[0].qty);
 
     const loyaltyRows = await prisma.loyaltyTransaction.findMany({ where: { orderId: order.id } });
     expect(loyaltyRows).toHaveLength(1);
@@ -183,8 +182,7 @@ describe('POST /api/v1/payments idempotency (graded test b)', () => {
     expect(orderAfter?.status).toBe('PAYMENT_FAILED');
 
     // Stock unchanged
-    const productAfter = await prisma.product.findUnique({ where: { id: product.id } });
-    expect(productAfter?.stock).toBe(10);
+    expect(await productStock(prisma, product.id)).toBe(10);
 
     const loyaltyRows = await prisma.loyaltyTransaction.findMany({ where: { orderId: order.id } });
     expect(loyaltyRows).toHaveLength(0);
@@ -224,7 +222,7 @@ describe('POST /api/v1/payments idempotency (graded test b)', () => {
     const orderAfter = await prisma.order.findUnique({ where: { id: order.id } });
     expect(orderAfter?.status).toBe('PAID');
     expect(await prisma.payment.count({ where: { orderId: order.id } })).toBe(3);
-    expect((await prisma.product.findUnique({ where: { id: product.id } }))?.stock).toBe(9);
+    expect(await productStock(prisma, product.id)).toBe(9);
 
     // Replaying the first (failed) attempt answers what that attempt answered,
     // not the order's current PAID status.
@@ -247,6 +245,6 @@ describe('POST /api/v1/payments idempotency (graded test b)', () => {
 
     expect(res.status).toBe(409);
     expect(res.body.code).toBe('INVALID_STATE_TRANSITION');
-    expect((await prisma.product.findUnique({ where: { id: product.id } }))?.stock).toBe(10);
+    expect(await productStock(prisma, product.id)).toBe(10);
   });
 });

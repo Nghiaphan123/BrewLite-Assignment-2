@@ -26,7 +26,7 @@ else admin
     API --> UI: 409 INVALID_STATE_TRANSITION
     UI --> QT: "Không thể thực hiện thao tác với\ntrạng thái hiện tại của đơn hàng."
   else PAID → CANCELLED
-    API -> DB: Trả lại tồn kho món + topping,\ntrừ lại điểm loyalty; status = CANCELLED
+    API -> DB: Trả lại nguyên liệu theo order_ingredients\n+ tồn kho topping, trừ lại điểm loyalty;\nstatus = CANCELLED
     API --> UI: 200 {id, code, status}
   else hợp lệ (PAID → PREPARING → READY → COMPLETED)
     API -> DB: UPDATE orders SET status; COMMIT

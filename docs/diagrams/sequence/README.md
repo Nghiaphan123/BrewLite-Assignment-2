@@ -2,6 +2,8 @@
 
 Sơ đồ tuần tự cho từng chức năng, vẽ lại từ code nhánh `Assignment-2` (10/11/2026) sau khi chạy test:
 API unit 124/124, API e2e 87/87, web 115/115.
+Cập nhật ngày 01/12/2026 cho tồn kho theo nguyên liệu (xem menu, thanh toán, đổi trạng thái đơn, nhập hàng, sửa công thức):
+API unit 138/138, API e2e 94/94, web 127/127.
 
 Mỗi sơ đồ có hai file cùng tên: `.puml` là nguồn (PlantUML), `.svg` là hình để chèn vào báo cáo.
 
@@ -19,7 +21,8 @@ Mỗi sơ đồ có hai file cùng tên: `.puml` là nguồn (PlantUML), `.svg` 
 | Lịch sử, chi tiết đơn | [order-history-sequence-diagram.svg](order-history-sequence-diagram.svg) | [.puml](order-history-sequence-diagram.puml) | `orders.service.ts` `listMine`, `app/orders/` |
 | Đổi mật khẩu | [change-password-sequence-diagram.svg](change-password-sequence-diagram.svg) | [.puml](change-password-sequence-diagram.puml) | `auth.service.ts` `changePassword`, `app/profile/page.tsx` |
 | Admin đổi trạng thái đơn | [admin-update-order-status-sequence-diagram.svg](admin-update-order-status-sequence-diagram.svg) | [.puml](admin-update-order-status-sequence-diagram.puml) | `orders.service.ts` `transition`, `order-state-machine.ts` |
-| Admin sửa tồn kho | [admin-update-stock-sequence-diagram.svg](admin-update-stock-sequence-diagram.svg) | [.puml](admin-update-stock-sequence-diagram.puml) | `admin.service.ts` `updateProductStock`, `updateToppingStock` |
+| Admin nhập hàng, kiểm kê nguyên liệu | [admin-update-stock-sequence-diagram.svg](admin-update-stock-sequence-diagram.svg) | [.puml](admin-update-stock-sequence-diagram.puml) | `inventory.service.ts` `receiveIngredient`, `updateIngredient`, `features/admin/IngredientPanel.tsx` |
+| Admin sửa công thức món | [admin-update-recipe-sequence-diagram.svg](admin-update-recipe-sequence-diagram.svg) | [.puml](admin-update-recipe-sequence-diagram.puml) | `inventory.service.ts` `replaceRecipe`, `features/admin/RecipeTable.tsx` |
 | Admin khoá tài khoản | [admin-block-user-sequence-diagram.svg](admin-block-user-sequence-diagram.svg) | [.puml](admin-block-user-sequence-diagram.puml) | `admin.service.ts` `setUserBlocked`, `jwt-auth.guard.ts` |
 
 Sơ đồ UC-01 tổng hợp (đặt hàng + thanh toán) của Assignment 2 vẫn là [../sequence-checkout.puml](../sequence-checkout.puml).

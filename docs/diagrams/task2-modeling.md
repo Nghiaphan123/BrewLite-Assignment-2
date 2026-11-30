@@ -20,12 +20,13 @@ These notes say how to read the three Task 2 diagrams. The PlantUML file is the 
 - Payment failure sets `PAYMENT_FAILED`, keeps the cart, and does not change stock or points.
 - Not logged in stops the flow before an order is created, unless the customer signs in and returns.
 - Out of stock is checked again at payment time. Stock must not go below zero.
+- Drinks have no stock of their own. Each drink has a recipe (ingredients per size S cup; M and L use 125 % and 150 % of grams and millilitres). The payment takes the whole order's ingredients out of stock, and the menu's "cups left" is computed from ingredient stock.
 - The same `Idempotency-Key` and the same body return the original payment result. A different body with that key is a conflict.
 - Money is an integer number of VND. The server total is the one stored.
 
 ## Class diagram and the database
 
-The class diagram includes every class the PDF names: `User`, `Product`, `Order`, `OrderItem`, `Payment`, `Promotion`, and `LoyaltyTransaction`. It also includes `Topping` and `OrderItemTopping`, because those tables exist and an order line is not complete without them.
+The class diagram includes every class the PDF names: `User`, `Product`, `Order`, `OrderItem`, `Payment`, `Promotion`, and `LoyaltyTransaction`. It also includes `Topping` and `OrderItemTopping`, because those tables exist and an order line is not complete without them, and the ingredient inventory: `Ingredient`, `RecipeItem` (a drink's recipe), `IngredientReceipt` (goods receipts) and `OrderIngredient` (what a paid order took, given back on cancel).
 
 `LoyaltyTransaction` matches `loyalty_transactions` in the init migration and `schema.prisma`. A paid order with points above zero writes one `EARN` row in the same transaction as the balance update. `REVERSAL` is reserved and is not used by the MVP.
 

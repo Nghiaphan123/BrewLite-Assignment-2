@@ -3,7 +3,7 @@ import request from 'supertest';
 import { randomUUID } from 'node:crypto';
 import { INestApplication } from '@nestjs/common';
 import { createE2EApp } from './setup/e2e-app.js';
-import { seedProduct, seedUser, seedOrder } from './setup/fixtures.js';
+import { productStock, seedProduct, seedUser, seedOrder } from './setup/fixtures.js';
 import { loginAs } from './setup/auth.js';
 import { PrismaService } from '../src/common/prisma.service.js';
 
@@ -166,7 +166,7 @@ describe('Order state machine (graded test a)', () => {
     expect(paid.body.status).toBe('PAID');
 
     const pointsAfterPay = (await prisma.user.findUnique({ where: { id: customer.id } }))!.loyaltyPoints;
-    expect((await prisma.product.findUnique({ where: { id: product.id } }))?.stock).toBe(3);
+    expect(await productStock(prisma, product.id)).toBe(3);
 
     const res = await request(app.getHttpServer())
       .patch(`/api/v1/admin/orders/${order.id}/status`)
@@ -175,7 +175,7 @@ describe('Order state machine (graded test a)', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('CANCELLED');
-    expect((await prisma.product.findUnique({ where: { id: product.id } }))?.stock).toBe(5);
+    expect(await productStock(prisma, product.id)).toBe(5);
     const user = await prisma.user.findUnique({ where: { id: customer.id } });
     expect(user?.loyaltyPoints).toBe(pointsAfterPay - 70);
     const payment = await prisma.payment.findFirst({ where: { orderId: order.id } });

@@ -4,6 +4,9 @@
  * Contract (api-contract.md §4–§5, ADR 0005 C2/C7):
  * - GET /products returns { items, total }. Each item is id, name, price,
  *   imageUrl, stock. No sizes or toppings (keeps the menu payload small).
+ * - `stock` is computed, not stored: the size S cups the drink's recipe can
+ *   still make from ingredient stock (inventory/product-stock.ts). The payment
+ *   checks the real size and the whole order.
  * - GET /products/:id returns the same fields plus sizes and the topping
  *   catalogue, each topping with its stock. Unknown or malformed id is 404 PRODUCT_NOT_FOUND, not 400.
  * - price and topping prices are integers in VND.
@@ -12,6 +15,11 @@
  */
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma.service.js';
+import {
+  RECIPE_STOCK_SELECT,
+  stockFromRecipe,
+  type RecipeStockRow,
+} from '../inventory/product-stock.js';
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -64,7 +72,7 @@ export class ProductsService {
         name: true,
         price: true,
         imageUrl: true,
-        stock: true,
+        recipeItems: RECIPE_STOCK_SELECT,
       },
     });
 
@@ -84,7 +92,7 @@ export class ProductsService {
         name: true,
         price: true,
         imageUrl: true,
-        stock: true,
+        recipeItems: RECIPE_STOCK_SELECT,
       },
     });
 
@@ -110,14 +118,14 @@ export class ProductsService {
     name: string;
     price: number;
     imageUrl: string;
-    stock: number;
+    recipeItems: readonly RecipeStockRow[];
   }): ProductListItem {
     return {
       id: row.id,
       name: row.name,
       price: row.price,
       imageUrl: toAbsoluteImageUrl(row.imageUrl),
-      stock: row.stock,
+      stock: stockFromRecipe(row.recipeItems),
     };
   }
 

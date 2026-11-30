@@ -1,4 +1,16 @@
-import { Order, OrderStatus, Product, Promotion, SizeOption, Topping, User } from '@/types';
+import {
+  AdminProduct,
+  Ingredient,
+  IngredientReceipt,
+  IngredientUnit,
+  Order,
+  OrderStatus,
+  Product,
+  Promotion,
+  SizeOption,
+  Topping,
+  User,
+} from '@/types';
 import { ApiError, apiFetch, getApiErrorMessage } from '@/lib/api-errors';
 import { useAuthStore } from '@/store/auth.store';
 
@@ -229,21 +241,82 @@ export const apiClient = {
   },
 
   // ---------------------------------------------------- Admin APIs
-  async getAdminProducts(): Promise<Product[]> {
+  /** Món kèm công thức và số ly còn pha được từ tồn kho nguyên liệu. */
+  async getAdminProducts(): Promise<AdminProduct[]> {
     const res = await apiFetch(`${API_BASE_URL}/admin/products`, {
       headers: getAuthHeaders(),
       cache: 'no-store',
     });
-    return handleResponse<Product[]>(res);
+    return handleResponse<AdminProduct[]>(res);
   },
 
-  async updateAdminProductStock(id: string, stock: number): Promise<Product> {
-    const res = await apiFetch(`${API_BASE_URL}/admin/products/${id}/stock`, {
+  /** Thay toàn bộ công thức của một món (lượng cho một ly size S). */
+  async updateAdminProductRecipe(
+    id: string,
+    items: Array<{ ingredientId: string; amount: number }>,
+  ): Promise<AdminProduct> {
+    const res = await apiFetch(`${API_BASE_URL}/admin/products/${id}/recipe`, {
+      method: 'PUT',
+      headers: getAuthHeaders(),
+      body: JSON.stringify({ items }),
+    });
+    return handleResponse<AdminProduct>(res);
+  },
+
+  async getAdminIngredients(): Promise<Ingredient[]> {
+    const res = await apiFetch(`${API_BASE_URL}/admin/ingredients`, {
+      headers: getAuthHeaders(),
+      cache: 'no-store',
+    });
+    return handleResponse<Ingredient[]>(res);
+  },
+
+  async createAdminIngredient(payload: {
+    name: string;
+    unit: IngredientUnit;
+    stock?: number;
+    lowStockThreshold?: number;
+  }): Promise<Ingredient> {
+    const res = await apiFetch(`${API_BASE_URL}/admin/ingredients`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(payload),
+    });
+    return handleResponse<Ingredient>(res);
+  },
+
+  /** Kiểm kê (đặt lại số tồn) và / hoặc đổi ngưỡng cảnh báo. */
+  async updateAdminIngredient(
+    id: string,
+    payload: { stock?: number; lowStockThreshold?: number },
+  ): Promise<Ingredient> {
+    const res = await apiFetch(`${API_BASE_URL}/admin/ingredients/${id}`, {
       method: 'PATCH',
       headers: getAuthHeaders(),
-      body: JSON.stringify({ stock }),
+      body: JSON.stringify(payload),
     });
-    return handleResponse<Product>(res);
+    return handleResponse<Ingredient>(res);
+  },
+
+  /** Nhập hàng: cộng thêm vào tồn kho và lưu phiếu nhập. */
+  async receiveAdminIngredient(
+    id: string,
+    payload: { quantity: number; cost?: number; note?: string },
+  ): Promise<{ receipt: IngredientReceipt; ingredient: Ingredient }> {
+    const res = await apiFetch(`${API_BASE_URL}/admin/ingredients/${id}/receipts`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(payload),
+    });
+    return handleResponse<{ receipt: IngredientReceipt; ingredient: Ingredient }>(res);
+  },
+
+  async getAdminIngredientReceipts(): Promise<IngredientReceipt[]> {
+    const res = await apiFetch(`${API_BASE_URL}/admin/ingredient-receipts`, {
+      headers: getAuthHeaders(),
+      cache: 'no-store',
+    });
+    return handleResponse<IngredientReceipt[]>(res);
   },
 
   async getAdminToppings(): Promise<Topping[]> {

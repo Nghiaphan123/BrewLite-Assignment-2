@@ -5,14 +5,26 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { apiClient } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
 import { useLogout } from '@/features/auth/useLogout';
-import { Order, OrderStatus, Product, Promotion, Topping, User } from '@/types';
+import {
+  AdminProduct,
+  Ingredient,
+  IngredientReceipt,
+  Order,
+  OrderStatus,
+  Promotion,
+  Topping,
+  User,
+} from '@/types';
 import { Spinner } from '@/components/Skeleton';
 import { nextManualStatuses } from '@/features/orders/order-transitions';
 import { StockTable } from '@/features/admin/StockTable';
+import { RecipeTable } from '@/features/admin/RecipeTable';
+import { IngredientPanel, NewIngredientInput, ReceiptInput } from '@/features/admin/IngredientPanel';
+import { formatAmount } from '@/features/admin/ingredient-units';
 
-type AdminTab = 'products' | 'toppings' | 'users' | 'promotions' | 'orders';
+type AdminTab = 'products' | 'ingredients' | 'toppings' | 'users' | 'promotions' | 'orders';
 
-const ADMIN_TABS: readonly string[] = ['products', 'toppings', 'users', 'promotions', 'orders'];
+const ADMIN_TABS: readonly string[] = ['products', 'ingredients', 'toppings', 'users', 'promotions', 'orders'];
 
 function isAdminTab(value: string | null | undefined): value is AdminTab {
   return !!value && ADMIN_TABS.includes(value);
@@ -60,7 +72,9 @@ function AdminDashboard() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   // Tab Data States
-  const [products, setProducts] = useState<Product[]>([]);
+  const [products, setProducts] = useState<AdminProduct[]>([]);
+  const [ingredients, setIngredients] = useState<Ingredient[]>([]);
+  const [receipts, setReceipts] = useState<IngredientReceipt[]>([]);
   const [toppings, setToppings] = useState<Topping[]>([]);
   const [users, setUsers] = useState<User[]>([]);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
@@ -96,8 +110,17 @@ function AdminDashboard() {
   const fetchTabData = useCallback((tab: AdminTab): Promise<void> => {
     const request: Promise<void> =
       tab === 'products'
-        ? apiClient.getAdminProducts().then(setProducts)
-        : tab === 'toppings'
+        ? // Ô sửa công thức cần danh sách nguyên liệu để chọn.
+          Promise.all([apiClient.getAdminProducts(), apiClient.getAdminIngredients()]).then(([p, i]) => {
+            setProducts(p);
+            setIngredients(i);
+          })
+        : tab === 'ingredients'
+          ? Promise.all([apiClient.getAdminIngredients(), apiClient.getAdminIngredientReceipts()]).then(([i, r]) => {
+              setIngredients(i);
+              setReceipts(r);
+            })
+          : tab === 'toppings'
           ? apiClient.getAdminToppings().then(setToppings)
           : tab === 'users'
             ? apiClient.getAdminUsers().then(setUsers)
@@ -142,20 +165,79 @@ function AdminDashboard() {
     setTimeout(() => setSuccessMessage(null), 3000);
   };
 
-  // -------------------------------- Handlers: Product & Topping Stock
-  // StockTable gọi các hàm này khi admin bấm "Lưu"; trả về true khi đã lưu được.
-  const handleUpdateProductStock = async (id: string, stock: number): Promise<boolean> => {
+  // -------------------------------- Handlers: Recipes & Ingredients
+  // Các component gọi những hàm này khi admin bấm Lưu; trả về true khi đã lưu được.
+  const handleSaveRecipe = async (
+    id: string,
+    items: Array<{ ingredientId: string; amount: number }>,
+  ): Promise<boolean> => {
     try {
-      const updated = await apiClient.updateAdminProductStock(id, stock);
-      setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, stock: updated.stock } : p)));
+      const updated = await apiClient.updateAdminProductRecipe(id, items);
+      setProducts((prev) => prev.map((p) => (p.id === id ? updated : p)));
       setError(null);
-      showSuccess(`Đã cập nhật tồn kho món "${updated.name}": ${updated.stock} ly`);
+      showSuccess(`Đã lưu công thức "${updated.name}": còn pha được ${updated.stock} ly`);
       return true;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Cập nhật tồn kho thất bại');
+      setError(err instanceof Error ? err.message : 'Lưu công thức thất bại');
       return false;
     }
   };
+
+  const replaceIngredient = (updated: Ingredient) =>
+    setIngredients((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+
+  const handleCreateIngredient = async (input: NewIngredientInput): Promise<boolean> => {
+    try {
+      const created = await apiClient.createAdminIngredient(input);
+      setIngredients((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name, 'vi')));
+      setError(null);
+      showSuccess(`Đã thêm nguyên liệu "${created.name}"`);
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Thêm nguyên liệu thất bại');
+      return false;
+    }
+  };
+
+  const handleReceiveIngredient = async (id: string, input: ReceiptInput): Promise<boolean> => {
+    try {
+      const { receipt, ingredient } = await apiClient.receiveAdminIngredient(id, {
+        quantity: input.quantity,
+        cost: input.cost,
+        note: input.note || undefined,
+      });
+      replaceIngredient(ingredient);
+      setReceipts((prev) => [
+        { ...receipt, ingredientName: ingredient.name, unit: ingredient.unit, createdBy: user?.name ?? user?.email ?? null },
+        ...prev,
+      ]);
+      setError(null);
+      showSuccess(
+        `Đã nhập ${formatAmount(receipt.quantity, ingredient.unit)} ${ingredient.name}. ` +
+          `Tồn kho: ${formatAmount(ingredient.stock, ingredient.unit)}`,
+      );
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Nhập hàng thất bại');
+      return false;
+    }
+  };
+
+  const handleCountIngredient = async (id: string, stock: number): Promise<boolean> => {
+    try {
+      const updated = await apiClient.updateAdminIngredient(id, { stock });
+      replaceIngredient(updated);
+      setError(null);
+      showSuccess(`Đã kiểm kê "${updated.name}": ${formatAmount(updated.stock, updated.unit)}`);
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Kiểm kê thất bại');
+      return false;
+    }
+  };
+
+  // -------------------------------- Handlers: Topping Stock
+  // StockTable gọi hàm này khi admin bấm "Lưu"; trả về true khi đã lưu được.
 
   const handleUpdateToppingStock = async (id: string, stock: number): Promise<boolean> => {
     try {
@@ -375,7 +457,17 @@ function AdminDashboard() {
                   : 'border-transparent text-stone-600 hover:border-stone-300 hover:text-stone-900'
                 }`}
             >
-              <span>☕</span> Món & Tồn kho
+              <span>☕</span> Món & Công thức
+            </button>
+
+            <button
+              onClick={() => switchTab('ingredients')}
+              className={`flex items-center gap-2 border-b-2 px-4 py-2.5 transition whitespace-nowrap ${activeTab === 'ingredients'
+                  ? 'border-emerald-800 text-emerald-900'
+                  : 'border-transparent text-stone-600 hover:border-stone-300 hover:text-stone-900'
+                }`}
+            >
+              <span>📦</span> Nguyên liệu & Nhập hàng
             </button>
 
             <button
@@ -436,30 +528,51 @@ function AdminDashboard() {
         )}
 
         {/* =========================================================================
-            TAB 1: MÓN & TỒN KHO (admin sửa được số ly còn của từng món)
+            TAB 1: MÓN & CÔNG THỨC (mỗi ly pha từ nguyên liệu; số ly tính từ tồn kho nguyên liệu)
            ========================================================================= */}
         {activeTab === 'products' && (
           <div className="space-y-4">
             <div>
-              <h2 className="text-lg font-bold text-stone-900">Danh sách Món & Tồn kho</h2>
+              <h2 className="text-lg font-bold text-stone-900">Món & Công thức pha chế</h2>
               <p className="text-xs text-stone-500">
-                Số ly còn bán được của từng món. Kho chỉ bị trừ khi khách thanh toán thành công.
+                Mỗi món được pha từ nguyên liệu theo công thức. Số ly còn pha được tính từ tồn kho nguyên liệu;
+                khi khách thanh toán thành công, nguyên liệu của từng ly được trừ khỏi kho.
               </p>
             </div>
-            <StockTable
-              itemLabel="Món"
-              unit="ly"
-              searchPlaceholder="Tìm món..."
-              emptyText="Chưa có món nào trong hệ thống."
-              rows={products}
+            <RecipeTable
+              products={products}
+              ingredients={ingredients}
               loading={loading}
-              onSave={handleUpdateProductStock}
+              onSaveRecipe={handleSaveRecipe}
             />
           </div>
         )}
 
         {/* =========================================================================
-            TAB 2: TOPPING & TỒN KHO
+            TAB 2: NGUYÊN LIỆU & NHẬP HÀNG
+           ========================================================================= */}
+        {activeTab === 'ingredients' && (
+          <div className="space-y-4">
+            <div>
+              <h2 className="text-lg font-bold text-stone-900">Nguyên liệu & Nhập hàng</h2>
+              <p className="text-xs text-stone-500">
+                &quot;Nhập hàng&quot; cộng thêm vào kho và lưu phiếu nhập. &quot;Kiểm kê&quot; đặt lại số tồn sau khi đếm kho.
+                Huỷ một đơn đã thanh toán sẽ trả lại đúng lượng nguyên liệu đơn đó đã dùng.
+              </p>
+            </div>
+            <IngredientPanel
+              ingredients={ingredients}
+              receipts={receipts}
+              loading={loading}
+              onCreate={handleCreateIngredient}
+              onReceive={handleReceiveIngredient}
+              onCount={handleCountIngredient}
+            />
+          </div>
+        )}
+
+        {/* =========================================================================
+            TAB 3: TOPPING & TỒN KHO
            ========================================================================= */}
         {activeTab === 'toppings' && (
           <div className="space-y-4">
@@ -484,7 +597,7 @@ function AdminDashboard() {
         )}
 
         {/* =========================================================================
-            TAB 3: NGƯỜI DÙNG / USERS
+            TAB 4: NGƯỜI DÙNG / USERS
            ========================================================================= */}
         {activeTab === 'users' && (
           <div className="space-y-4">
@@ -605,7 +718,7 @@ function AdminDashboard() {
         )}
 
         {/* =========================================================================
-            TAB 4: KHUYẾN MÃI / PROMOTION
+            TAB 5: KHUYẾN MÃI / PROMOTION
            ========================================================================= */}
         {activeTab === 'promotions' && (
           <div className="space-y-4">
@@ -879,7 +992,7 @@ function AdminDashboard() {
         )}
 
         {/* =========================================================================
-            TAB 5: ĐƠN HÀNG / ORDERS
+            TAB 6: ĐƠN HÀNG / ORDERS
            ========================================================================= */}
         {activeTab === 'orders' && (
           <div className="space-y-4">

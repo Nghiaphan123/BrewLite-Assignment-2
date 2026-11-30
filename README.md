@@ -15,9 +15,9 @@ BrewLite is a mobile-first web app for ordering coffee at a counter. A customer 
 | Cart         | Add, change quantity, remove; the total and the cart badge update automatically; the cart is kept per account and warns when a drink or topping runs short                                            |
 | Account      | Register (name, email, password) and sign in with JWT; the profile shows loyalty points, past orders, password change                                                                                 |
 | Checkout     | Apply a promotion code, pay by Wallet or Card; the "Thanh toán" button shows the total                                                                                                                |
-| Payment      | Success marks the order `PAID` and takes drink and topping stock; failure marks it `PAYMENT_FAILED` and keeps the cart so the customer can retry                                                      |
+| Payment      | Success marks the order `PAID` and takes each cup's ingredients (by recipe and size) and topping stock; failure marks it `PAYMENT_FAILED` and keeps the cart so the customer can retry                                                      |
 | Confirmation | The order code, status and items; order history at `/orders`                                                                                                                                          |
-| Admin        | `/admin`: drink stock, topping stock and price, block / open user accounts, create and cancel promotion codes, order status changes that follow the state machine                                     |
+| Admin        | `/admin`: drink recipes, ingredients with goods receipts and stock counts, topping stock and price, block / open user accounts, create and cancel promotion codes, order status changes that follow the state machine                                     |
 
 ## Tech stack
 
@@ -85,9 +85,10 @@ The seed (`npm run db:seed`) is safe to run again. It creates:
 | Customers       | `customer01@brewlite.test` to `customer10@brewlite.test`, password `Brewlite@123` (`SEED_USER_PASSWORD`) |
 | Admin           | `admin@brewlite.vn`, password `123456`                                                                   |
 | Promotion codes | `BREW10` (10% off), `WELCOME20K` (20,000 VND off orders from 50,000 VND)                                 |
-| Low-stock item  | "Cà phê phin giới hạn" starts with stock 1, for the sold-out demo                                        |
+| Ingredients     | 31 ingredients (coffee, milk, sugar, tea, fruit, ice, cups...) and a recipe for each of the 30 drinks    |
+| Low-stock item  | "Cà phê phin giới hạn" can be made exactly once (its special coffee covers one cup), for the sold-out demo |
 
-These are demo values only. Re-running the seed refreshes the menu but does not reset live stock or loyalty points.
+These are demo values only. Re-running the seed refreshes the menu but does not reset live ingredient stock, recipes an admin edited, or loyalty points.
 
 ## Run the apps on your machine (development)
 
@@ -144,7 +145,7 @@ npm run build
 
 The e2e tests use a separate database (`brewlite_test`, created automatically), so demo data is not touched.
 
-**Postman / Newman:** [docs/testing/postman](docs/testing/postman/README.md) contains a collection of 67 requests and 118 checks for the local stack (`http://localhost:3001/api/v1`). Run it with `npx -y newman@6 run docs/testing/postman/BrewLite.postman_collection.json -e docs/testing/postman/BrewLite.local.postman_environment.json`. Do not run it against production: it creates users, orders and promotions.
+**Postman / Newman:** [docs/testing/postman](docs/testing/postman/README.md) contains a collection of 73 requests and 134 checks for the local stack (`http://localhost:3001/api/v1`). Run it with `npx -y newman@6 run docs/testing/postman/BrewLite.postman_collection.json -e docs/testing/postman/BrewLite.local.postman_environment.json`. Do not run it against production: it creates users, orders and promotions.
 
 ### Order business-rule test sources
 

@@ -96,8 +96,8 @@ else (new attempt)
   :Decide the mock Wallet or Card charge;
   if (provider approves?) then (yes)
     |NestJS API|
-    if (stock still covers the lines?) then (yes)
-      :Transaction: payment SUCCESS,\norder PAID, decrement stock,\nrecord loyalty points.;
+    if (ingredients still cover every cup\n(recipe x size x qty)?) then (yes)
+      :Transaction: payment SUCCESS,\norder PAID, take the ingredients\nand toppings out of stock,\nrecord loyalty points.;
       |Next.js UI|
       :Clear the cart;
       |Customer|

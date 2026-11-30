@@ -35,7 +35,7 @@ Các endpoint trong bài tập (PDF §12.1): `GET /products`, `GET /products/:id
 | `GET`         | `/orders/:code`                                                                       | **JWT**   | `200 Order` / `404`                            | §11        |
 | `GET`         | `/cart`                                                                               | **JWT**   | `200 Cart` / `401`                             | §11.1      |
 | `PUT`         | `/cart`                                                                               | **JWT**   | `200 Cart` / `400` / `401` / `404`             | §11.1      |
-| `GET`/`PATCH` | `/admin/products`, `/admin/toppings` (stock)                                          | **Admin** | `200` / `400` / `403` / `404`                  | §11.2      |
+| `GET`/`PUT`/`POST`/`PATCH` | `/admin/products` (công thức), `/admin/ingredients` (nguyên liệu, nhập hàng, kiểm kê), `/admin/toppings` (stock) | **Admin** | `200` / `201` / `400` / `403` / `404` / `409` | §11.2      |
 | `PATCH`       | `/admin/users/:id/block`, `/admin/promotions/:id/active`, `/admin/toppings/:id/price` | **Admin** | `200` / `400` / `403` / `404` / `409`          | §11.3      |
 
 `/health`, `GET /products`, `GET /products/:id`, `POST /auth/register`, và `POST /auth/login` là công khai. Hồ sơ người dùng và thay đổi mật khẩu, đơn hàng, thanh toán, và giỏ hàng đã lưu yêu cầu JWT.
@@ -83,6 +83,7 @@ Không có phản hồi khác. Không cache; không giới hạn tốc độ tro
 
 **Quy tắc:**
 - `price` và `stock` là số nguyên (`config.md` §3; C7).
+- `stock` là số ly size S còn pha được, tính từ công thức và tồn kho nguyên liệu (§11.2); đồ uống không có tồn kho riêng.
 - `total` là độ dài mảng trong Giai đoạn 1 (C9).
 - Thứ tự các mục ổn định (theo `name` tăng dần, hoặc theo cột `sortOrder` nếu được thêm trong ERD của Task 1.0). Frontend không sắp xếp lại.
 - Menu trống trả về `{ "items": [], "total": 0 }` với `200`, không phải `404`. UI hiển thị trạng thái trống (`wireframes.md` §4).
@@ -308,11 +309,11 @@ Mật khẩu hiện tại phải được xác minh trước khi lưu một hash
 
 **Hành vi server (ADR 0004):**
 - Bên trong một `prisma.$transaction`:
-  1. Tra cứu đơn hàng; nếu không tìm thấy hoặc không thuộc người gọi → `404`.
+  1. Khoá dòng đơn hàng (`SELECT … FOR UPDATE`), rồi tra cứu đơn hàng; nếu không tìm thấy hoặc không thuộc người gọi → `404`. Hai lần thanh toán cùng một đơn vì vậy chạy lần lượt.
   2. Khẳng định trạng thái hiện tại là `PENDING` hoặc `PAYMENT_FAILED`; nếu không → `409` với `code: "INVALID_STATE_TRANSITION"` (Task 10a).
-  3. Kiểm tra stock cho mọi mục dưới khóa lạc quan (`version`); nếu không đủ → `409` với `code: "OUT_OF_STOCK"` (Task 10c). Stock topping được kiểm tra cho toàn bộ đơn hàng (một phần mỗi ly, cộng dồn qua các dòng) với cập nhật có điều kiện (`stock >= needed`); nếu một topping bị thiếu → `409` `OUT_OF_STOCK` và không có gì bị giảm.
+  3. Tính lượng nguyên liệu cả đơn cần theo công thức của từng món, size và số ly (§11.2), cộng dồn qua các dòng. Mỗi nguyên liệu được trừ bằng một cập nhật có điều kiện (`stock >= needed`), theo thứ tự id để tránh deadlock; nếu thiếu, hoặc một món chưa có công thức → `409` với `code: "OUT_OF_STOCK"` (Task 10c). Stock topping được kiểm tra cùng cách (một phần mỗi ly). Transaction rollback nên khi lỗi không có gì bị giảm.
   4. Gọi cổng mock (`PAYMENT_MOCK_MODE`; `config.md` §2.1).
-  5. Khi thành công: giảm stock đồ uống và topping, chuyển sang `PAID`, tích lũy điểm trung thành (ADR 0004 D1, D7). Hủy một đơn hàng `PAID` trả lại cả hai.
+  5. Khi thành công: trừ nguyên liệu và topping, lưu lượng nguyên liệu đã dùng vào `order_ingredients`, chuyển sang `PAID`, tích lũy điểm trung thành (ADR 0004 D1, D7). Hủy một đơn hàng `PAID` trả lại đúng lượng nguyên liệu đã lưu và topping.
   6. Khi thất bại: chuyển sang `PAYMENT_FAILED`, không thay đổi stock, không điểm.
   7. Lưu dòng `Payment` với `idempotencyKey`, `requestHash`, `method`, `amount`, `status`.
 - Nếu `idempotencyKey` đã tồn tại:
@@ -486,22 +487,31 @@ Mật khẩu hiện tại phải được xác minh trước khi lưu một hash
 
 **Lỗi:** `400` validate; `401` thiếu/hết hạn JWT; `404` với `code: "PRODUCT_NOT_FOUND"` cho một sản phẩm không xác định (giỏ hàng đã lưu không đổi); `500` bất ngờ.
 
-## 11.2. Endpoint stock admin
+## 11.2. Endpoint kho admin: nguyên liệu, nhập hàng, công thức, topping
 
 **Xác thực:** JWT với vai trò `ADMIN` (C4); người dùng khác nhận `403`.
 
-| Method  | Đường dẫn                   | Body              | Thành công                                   |
-| ------- | --------------------------- | ----------------- | -------------------------------------------- |
-| `GET`   | `/admin/products`           | —                 | `200 [{ id, name, price, imageUrl, stock }]` |
-| `PATCH` | `/admin/products/:id/stock` | `{ "stock": 25 }` | `200 { id, name, price, imageUrl, stock }`   |
-| `GET`   | `/admin/toppings`           | —                 | `200 [{ id, name, price, stock, active }]`   |
-| `PATCH` | `/admin/toppings/:id/stock` | `{ "stock": 50 }` | `200 { id, name, price, stock, active }`     |
+**Mô hình kho.** Đồ uống không có tồn kho riêng. Mỗi đồ uống có một **công thức** (`recipe_items`): lượng của từng **nguyên liệu** cho một ly size S, ví dụ Cà phê sữa = 20 g cà phê Robusta + 30 ml sữa đặc + 150 g đá + 1 ly nhựa. Size M dùng 125 % và size L dùng 150 % lượng tính theo gam/ml (làm tròn lên); nguyên liệu đếm theo cái (`PIECE`) không đổi theo size (`apps/api/src/modules/inventory/recipe.ts`). Tồn kho nằm ở nguyên liệu, tính bằng số nguyên `GRAM`, `MILLILITER` hoặc `PIECE`.
+
+| Method  | Đường dẫn                            | Body                                                          | Thành công                                                                       |
+| ------- | ------------------------------------ | ------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `GET`   | `/admin/products`                    | —                                                             | `200 [{ id, name, price, imageUrl, stock, recipe: [{ ingredientId, name, unit, amount, ingredientStock }] }]` |
+| `PUT`   | `/admin/products/:id/recipe`         | `{ "items": [{ "ingredientId": "…", "amount": 20 }] }`        | `200` cùng dạng một phần tử của `GET /admin/products`                            |
+| `GET`   | `/admin/ingredients`                 | —                                                             | `200 [{ id, name, unit, stock, lowStockThreshold, lowStock, usedInProducts }]`   |
+| `POST`  | `/admin/ingredients`                 | `{ "name": "Bột cacao", "unit": "GRAM", "stock": 2000, "lowStockThreshold": 300 }` | `201` một nguyên liệu                                       |
+| `PATCH` | `/admin/ingredients/:id`             | `{ "stock": 4800 }` và / hoặc `{ "lowStockThreshold": 500 }`  | `200` một nguyên liệu (kiểm kê: đặt lại số tồn)                                  |
+| `POST`  | `/admin/ingredients/:id/receipts`    | `{ "quantity": 1000, "cost": 25000, "note": "NCC A" }`        | `201 { receipt, ingredient }` (nhập hàng: cộng thêm vào tồn)                     |
+| `GET`   | `/admin/ingredient-receipts`         | —                                                             | `200 [{ id, ingredientId, ingredientName, unit, quantity, cost, note, createdBy, createdAt }]` (100 phiếu mới nhất) |
+| `GET`   | `/admin/toppings`                    | —                                                             | `200 [{ id, name, price, stock, active }]`                                       |
+| `PATCH` | `/admin/toppings/:id/stock`          | `{ "stock": 50 }`                                             | `200 { id, name, price, stock, active }`                                         |
 
 **Quy tắc:**
-- `stock` là số tuyệt đối mới (ly cho đồ uống, phần cho topping), một số nguyên từ `0`; đồ uống chấp nhận tối đa `100000`.
-- Đặt stock của đồ uống cũng tăng `Product.version`, để một thanh toán đã đọc stock cũ không thể ghi đè giá trị mới (ADR 0004 D1).
+- `stock` của đồ uống (ở đây và ở `GET /products`, `GET /products/:id`, `GET /cart`) được **tính**, không lưu: số ly size S mà công thức còn pha được từ tồn kho nguyên liệu, chỉ xét riêng món đó. Đồ uống chưa có công thức có `stock = 0` và không thanh toán được. Thanh toán mới là bước kiểm tra thật, theo size và cho cả đơn (§9).
+- Nhập hàng (`receipts`) cộng `quantity` (số nguyên từ `1`) vào tồn và lưu phiếu nhập kèm admin thực hiện, trong cùng một transaction. Kiểm kê (`PATCH`) đặt lại số tồn tuyệt đối, dùng khi đếm kho thấy lệch.
+- Lượng nguyên liệu, tồn và ngưỡng là số nguyên từ `0` tới `10 000 000`; lượng trong công thức từ `1` tới `10 000`; một công thức có từ 1 tới 30 dòng.
+- Thay công thức không ảnh hưởng tới đơn đã thanh toán: lượng đơn đã dùng được lưu ở `order_ingredients` và được trả lại đúng khi huỷ đơn.
 
-**Lỗi:** `400` validate (âm, không phải số nguyên); `401`; `403` không phải admin; `404` `PRODUCT_NOT_FOUND` / `TOPPING_NOT_FOUND` cho một id không xác định hoặc sai định dạng.
+**Lỗi:** `400` validate (âm, không phải số nguyên, đơn vị lạ, công thức rỗng); `400` `INGREDIENT_NOT_FOUND` khi công thức có nguyên liệu không tồn tại; `400` `DUPLICATE_RECIPE_INGREDIENT` khi một nguyên liệu xuất hiện hai lần; `401`; `403` không phải admin; `404` `PRODUCT_NOT_FOUND` / `INGREDIENT_NOT_FOUND` / `TOPPING_NOT_FOUND` cho một id không xác định hoặc sai định dạng; `409` `INGREDIENT_NAME_EXISTS` khi trùng tên nguyên liệu.
 
 ## 11.3. Endpoint quản lý admin
 

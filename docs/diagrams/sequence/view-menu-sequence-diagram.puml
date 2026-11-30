@@ -13,9 +13,9 @@ database "PostgreSQL" as DB
 KH -> UI: Mở trang Menu (/menu)
 UI -> UI: Hiện skeleton đang tải
 UI -> API: GET /products
-API -> DB: SELECT id, name, price, imageUrl, stock\nFROM products ORDER BY name
-DB --> API: danh sách món
-API -> API: Đổi imageUrl thành URL tuyệt đối
+API -> DB: SELECT products + recipe_items\n+ ingredients (unit, stock) ORDER BY name
+DB --> API: danh sách món kèm công thức
+API -> API: stock = số ly size S còn pha được\n= min(tồn nguyên liệu / lượng mỗi ly);\nđổi imageUrl thành URL tuyệt đối
 API --> UI: 200 {items, total}
 alt lỗi mạng / lỗi máy chủ / sai định dạng
   UI --> KH: Thông báo lỗi + nút "Thử lại"

@@ -1,0 +1,30 @@
+@startuml admin-update-recipe-sequence-diagram
+title BrewLite – Admin sửa công thức món
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam sequenceMessageAlign left
+autonumber
+
+actor "Quản trị viên" as QT
+participant "Web (Next.js)" as UI
+participant "API (NestJS)" as API
+database "PostgreSQL" as DB
+
+QT -> UI: Tab "Món & Công thức"
+UI -> API: GET /admin/products + GET /admin/ingredients
+API -> API: JwtAuthGuard + AdminGuard
+API --> UI: 200 món kèm công thức và số ly còn pha được
+QT -> UI: Bấm "Sửa công thức", chọn nguyên liệu\nvà lượng cho một ly size S, bấm Lưu
+UI -> UI: Chặn trùng nguyên liệu, lượng < 1,\ncông thức rỗng
+UI -> API: PUT /admin/products/:id/recipe\n{items: [{ingredientId, amount}]}
+alt món không tồn tại
+  API --> UI: 404 PRODUCT_NOT_FOUND
+else nguyên liệu lặp lại / không tồn tại
+  API --> UI: 400 DUPLICATE_RECIPE_INGREDIENT |\nINGREDIENT_NOT_FOUND
+else hợp lệ
+  API -> DB: BEGIN; DELETE recipe_items của món;\nINSERT công thức mới; COMMIT
+  API --> UI: 200 món + công thức + số ly còn pha được
+  UI --> QT: Thông báo đã lưu
+end
+note over QT, DB: Đơn đã thanh toán không bị ảnh hưởng: lượng đã trừ nằm ở order_ingredients
+@enduml

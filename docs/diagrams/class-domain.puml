@@ -46,6 +46,11 @@ together {
     EARN
     REVERSAL
   }
+  enum IngredientUnit {
+    GRAM
+    MILLILITER
+    PIECE
+  }
 }
 
 class User {
@@ -62,14 +67,38 @@ class Product {
   name: String
   price: Int
   imageUrl: String
+}
+
+class Ingredient {
+  id: UUID
+  name: String
+  unit: IngredientUnit
   stock: Int
-  version: Int
+  lowStockThreshold: Int
+  createdAt: DateTime
+}
+
+class RecipeItem {
+  amount: Int
+}
+
+class IngredientReceipt {
+  id: UUID
+  quantity: Int
+  cost: Int
+  note: String
+  createdAt: DateTime
+}
+
+class OrderIngredient {
+  quantity: Int
 }
 
 class Topping {
   id: UUID
   name: String
   price: Int
+  stock: Int
   active: Boolean
 }
 
@@ -138,8 +167,15 @@ Order "1" --> "0..*" LoyaltyTransaction : records >
 Product "1" --> "0..*" OrderItem : ordered as >
 OrderItem "1" *-- "0..*" OrderItemTopping : snapshots >
 Topping "1" --> "0..*" OrderItemTopping : priced on >
+Product "1" *-- "0..*" RecipeItem : made from >
+Ingredient "1" --> "0..*" RecipeItem : used in >
+Ingredient "1" --> "0..*" IngredientReceipt : restocked by >
+User "0..1" --> "0..*" IngredientReceipt : records >
+Order "1" *-- "0..*" OrderIngredient : consumed >
+Ingredient "1" --> "0..*" OrderIngredient : taken as >
 
 Order .. OrderStatus
+Ingredient .. IngredientUnit
 OrderItem .. Size
 Payment .. PaymentMethod
 Payment .. PaymentStatus
@@ -153,8 +189,24 @@ end note
 
 note bottom of Product
   price is the size S price, whole VND.
-  stock decreases only when an order becomes PAID.
-  version is the optimistic lock.
+  No stock of its own: cups left are computed
+  from the recipe and ingredient stock.
+end note
+
+note bottom of RecipeItem
+  amount is for one size S cup, in the ingredient unit.
+  M uses 125 %, L 150 % (grams, ml); pieces do not scale.
+end note
+
+note bottom of Ingredient
+  stock decreases only when an order becomes PAID,
+  with a conditional UPDATE (stock >= needed).
+  A goods receipt adds to it; a count replaces it.
+end note
+
+note bottom of OrderIngredient
+  What a PAID order took. Cancelling the order
+  gives back exactly these amounts.
 end note
 
 note bottom of Order

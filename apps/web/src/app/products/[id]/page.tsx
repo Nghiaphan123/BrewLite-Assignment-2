@@ -10,10 +10,7 @@ import {
   calculateUnitPrice,
   calculateLineTotal,
 } from '@/features/product/pricing';
-import { isOutOfStock, isToppingSoldOut } from '@/features/product/stock';
-import { limitMessage, remainingToAdd } from '@/features/product/ingredients';
-import { QtyInput } from '@/features/cart/QtyInput';
-import { buildCartItemId } from '@/store/cart.store';
+import { isOutOfStock, isToppingSoldOut, remainingForCart, remainingForToppings } from '@/features/product/stock';
 import { useCartStore } from '@/store/cart.store';
 import { useUiStore } from '@/store/ui.store';
 import { ProductDetailSkeleton } from '@/components/Skeleton';
@@ -36,7 +33,6 @@ function ProductDetailContent() {
   );
   const [selectedToppings, setSelectedToppings] = useState<Topping[]>([]);
   const [qty, setQty] = useState<number>(1);
-  const [limitHit, setLimitHit] = useState(false);
 
   const addItem = useCartStore((state) => state.addItem);
   const cartItems = useCartStore((state) => state.items);
@@ -84,19 +80,13 @@ function ProductDetailContent() {
     );
   }
 
-  // Mục 5: không cho thêm quá số ly mà nguyên liệu còn pha được. Giả lập trừ nguyên liệu cho
-  // cả giỏ (khác size, khác món dùng chung nguyên liệu) theo công thức API gửi kèm món.
-  // Mục 2.1: mỗi ly còn dùng 1 phần của mỗi topping đã chọn.
+  // Mục 5: không cho thêm quá số ly còn trong kho (đã trừ số ly cùng món đang có trong giỏ).
   const outOfStock = isOutOfStock(product);
-  const addLimit = remainingToAdd(
-    product,
-    size,
-    selectedToppings,
-    cartItems,
-    buildCartItemId(product.id, size, selectedToppings),
-  );
-  const remaining = addLimit.max;
-  const limitedByTopping = remaining === 0 && addLimit.reason === 'topping';
+  // Mục 2.1: mỗi ly còn dùng 1 phần của mỗi topping đã chọn, nên số ly thêm được cũng bị giới hạn
+  // bởi topping còn ít nhất (đã trừ phần topping đó các dòng khác trong giỏ đang cần).
+  const remainingDrink = remainingForCart(product, cartItems);
+  const remaining = Math.min(remainingDrink, remainingForToppings(selectedToppings, cartItems));
+  const limitedByTopping = remainingDrink > 0 && remaining === 0;
   const canAdd = remaining > 0;
   // Giỏ có thể đổi sau khi chọn số lượng, nên luôn kẹp lại trong khoảng 1..remaining.
   const effectiveQty = Math.max(1, Math.min(qty, remaining || 1));
@@ -160,13 +150,7 @@ function ProductDetailContent() {
             </p>
           ) : !canAdd ? (
             <p role="status" data-testid="stock-notice" className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">
-              {addLimit.reason === 'ingredient'
-                ? `Không còn đủ ${addLimit.limitedBy} để thêm ly size ${size} (đã tính các món trong giỏ).`
-                : 'Giỏ hàng của bạn đã có hết số ly còn lại của món này.'}
-            </p>
-          ) : limitHit || effectiveQty >= remaining ? (
-            <p role="status" data-testid="stock-notice" className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900">
-              {limitMessage(addLimit, size)}
+              Giỏ hàng của bạn đã có hết số ly còn lại của món này.
             </p>
           ) : null}
 
@@ -239,17 +223,28 @@ function ProductDetailContent() {
           {/* Số lượng */}
           <div className="mt-6 flex items-center justify-between">
             <span className="text-sm font-semibold text-stone-700">Số lượng</span>
-            <QtyInput
-              size="md"
-              value={effectiveQty}
-              max={Math.max(1, remaining)}
-              testId="detail-qty"
-              onChange={(next) => {
-                setLimitHit(false);
-                setQty(next);
-              }}
-              onLimit={() => setLimitHit(true)}
-            />
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                aria-label="Giảm số lượng"
+                onClick={() => setQty(Math.max(1, effectiveQty - 1))}
+                className="h-9 w-9 rounded-full border border-[#002C22] bg-white text-lg font-bold text-[#002C22] transition hover:bg-[#002C22] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#002C22]"
+              >
+                −
+              </button>
+              <span data-testid="detail-qty" className="min-w-6 text-center font-bold text-black">
+                {effectiveQty}
+              </span>
+              <button
+                type="button"
+                aria-label="Tăng số lượng"
+                disabled={effectiveQty >= remaining}
+                onClick={() => setQty(Math.min(effectiveQty + 1, remaining))}
+                className="h-9 w-9 rounded-full border border-[#002C22] bg-white text-lg font-bold text-[#002C22] transition hover:bg-[#002C22] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#002C22] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-[#002C22]"
+              >
+                +
+              </button>
+            </div>
           </div>
 
           {/* Tổng giá & Nút Thêm vào giỏ */}

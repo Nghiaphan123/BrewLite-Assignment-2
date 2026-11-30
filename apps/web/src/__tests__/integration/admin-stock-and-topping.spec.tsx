@@ -51,7 +51,7 @@ describe('Trang chi tiết món: tồn kho topping (mục 2.1)', () => {
     fireEvent.click(await screen.findByTestId('topping-t-pearl'));
     const plus = screen.getByRole('button', { name: 'Tăng số lượng' });
     expect(plus).toBeDisabled();
-    expect(screen.getByTestId('detail-qty')).toHaveValue(1);
+    expect(screen.getByTestId('detail-qty')).toHaveTextContent('1');
     expect(screen.getByTestId('add-to-cart-btn')).toBeEnabled();
   });
 
@@ -99,9 +99,7 @@ describe('Giỏ hàng: cảnh báo topping không đủ (mục 2.2)', () => {
     useCartStore.getState().addItem(latte, 'S', [pearl], 2);
     render(<CartPage />);
 
-    // Dùng vừa hết 2 phần topping: chỉ có dòng nhắc (status), không có cảnh báo đỏ (alert).
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByTestId(/^topping-warning-/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Topping Trân châu đen/)).not.toBeInTheDocument();
   });
 });
 

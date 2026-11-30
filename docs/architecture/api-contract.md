@@ -68,20 +68,14 @@ Không có phản hồi khác. Không cache; không giới hạn tốc độ tro
       "name": "Cà phê sữa",
       "price": 35000,
       "imageUrl": "https://cdn.example.com/ca-phe-sua.jpg",
-      "stock": 20,
-      "recipe": [
-        { "ingredientId": "5000…0001", "name": "Cà phê Robusta", "unit": "GRAM", "amount": 20, "ingredientStock": 400 },
-        { "ingredientId": "5000…0010", "name": "Sữa đặc", "unit": "MILLILITER", "amount": 30, "ingredientStock": 900 },
-        { "ingredientId": "5000…0020", "name": "Ly nhựa + nắp", "unit": "PIECE", "amount": 1, "ingredientStock": 495 }
-      ]
+      "stock": 20
     },
     {
       "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
       "name": "Americano",
       "price": 40000,
       "imageUrl": "https://cdn.example.com/americano.jpg",
-      "stock": 15,
-      "recipe": [ … ]
+      "stock": 15
     }
   ],
   "total": 2
@@ -91,7 +85,6 @@ Không có phản hồi khác. Không cache; không giới hạn tốc độ tro
 **Quy tắc:**
 - `price` và `stock` là số nguyên (`config.md` §3; C7).
 - `stock` là số ly size S còn pha được, tính từ công thức và tồn kho nguyên liệu (§11.2); đồ uống không có tồn kho riêng.
-- `recipe` là công thức của món kèm tồn kho hiện tại của từng nguyên liệu: `amount` là lượng cho **một ly size S** theo đơn vị `unit`, `ingredientStock` là số còn trong kho (không âm). Web dùng nó để **giả lập trừ nguyên liệu cho cả giỏ** (size M dùng 125 %, size L 150 % lượng gam/ml, làm tròn lên; `PIECE` không đổi; cùng nguyên liệu ở nhiều dòng thì cộng dồn), từ đó khoá nút + và kẹp số lượng khách gõ (`apps/web/src/features/product/ingredients.ts`). Đây chỉ là xem trước: `POST /payments` mới kiểm tra và trừ kho thật, thiếu thì `409 OUT_OF_STOCK`. Món chưa có công thức có `recipe: []` và `stock: 0`.
 - `total` là độ dài mảng trong Giai đoạn 1 (C9).
 - Thứ tự các mục ổn định (theo `name` tăng dần, hoặc theo cột `sortOrder` nếu được thêm trong ERD của Task 1.0). Frontend không sắp xếp lại.
 - Menu trống trả về `{ "items": [], "total": 0 }` với `200`, không phải `404`. UI hiển thị trạng thái trống (`wireframes.md` §4).
@@ -114,7 +107,6 @@ Không có phản hồi khác. Không cache; không giới hạn tốc độ tro
   "price": 35000,
   "imageUrl": "https://cdn.example.com/ca-phe-sua.jpg",
   "stock": 20,
-  "recipe": [ { "ingredientId": "…", "name": "Cà phê Robusta", "unit": "GRAM", "amount": 20, "ingredientStock": 400 } ],
   "sizes": ["S", "M", "L"],
   "toppings": [
     { "id": "t1", "name": "Trân châu", "price": 5000, "stock": 40 },
@@ -497,7 +489,7 @@ Mật khẩu hiện tại phải được xác minh trước khi lưu một hash
       "qty": 2,
       "toppingIds": ["pearl"],
       "toppings": [{ "id": "pearl", "name": "Trân châu đen", "price": 5000, "stock": 12 }],
-      "product": { "id": "0f8fad5b-...", "name": "Latte", "price": 45000, "imageUrl": "/images/products/10.jpg", "stock": 3, "recipe": [ … ] }
+      "product": { "id": "0f8fad5b-...", "name": "Latte", "price": 45000, "imageUrl": "/images/products/10.jpg", "stock": 3 }
     }
   ],
   "promoCode": "BREW10",

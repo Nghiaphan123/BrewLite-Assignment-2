@@ -1,7 +1,7 @@
 // apps/web/src/app/cart/page.tsx
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
@@ -9,9 +9,14 @@ import { useCartStore } from '@/store/cart.store';
 import { useAuthStore } from '@/store/auth.store';
 import { apiClient } from '@/lib/api';
 import { Spinner } from '@/components/Skeleton';
-import { isToppingSoldOut, shortToppings } from '@/features/product/stock';
-import { lineLimit, limitMessage } from '@/features/product/ingredients';
-import { QtyInput } from '@/features/cart/QtyInput';
+import {
+  exceedsStock,
+  isOutOfStock,
+  isToppingSoldOut,
+  remainingForCart,
+  remainingForToppings,
+  shortToppings,
+} from '@/features/product/stock';
 
 const REMOVE_ANIMATION_MS = 220;
 
@@ -23,7 +28,6 @@ export default function CartPage() {
     updateQty,
     removeItem,
     setPromotion,
-    refreshProducts,
     getSubtotal,
     getDiscount,
     getTotalPrice,
@@ -33,28 +37,6 @@ export default function CartPage() {
   const [promoError, setPromoError] = useState<string | null>(null);
   const [promoLoading, setPromoLoading] = useState(false);
   const [removingIds, setRemovingIds] = useState<string[]>([]);
-  const [limitHit, setLimitHit] = useState<string | null>(null);
-
-  // Tải lại tồn kho nguyên liệu mới nhất cho các món trong giỏ, để phần giả lập
-  // không dựa trên số liệu cũ từ lúc thêm món. Lỗi mạng thì giữ số liệu đang có.
-  useEffect(() => {
-    let active = true;
-    apiClient
-      .getProducts()
-      .then((products) => {
-        if (active) refreshProducts(products);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [refreshProducts]);
-
-  // Giả lập trừ nguyên liệu cho cả giỏ: mỗi dòng được tối đa bao nhiêu ly.
-  const limits = new Map(
-    items.map((item) => [item.cartItemId, lineLimit(item.product, item.size, item.toppings, items, item.cartItemId)]),
-  );
-  const overLimit = items.some((item) => item.qty > (limits.get(item.cartItemId)?.max ?? Infinity));
 
   const handleRemove = (cartItemId: string) => {
     setRemovingIds((ids) => [...ids, cartItemId]);
@@ -83,7 +65,6 @@ export default function CartPage() {
   };
 
   const handleProceedCheckout = () => {
-    if (overLimit) return;
     if (!token) {
       router.push('/login?redirect=/checkout');
       return;
@@ -139,9 +120,7 @@ export default function CartPage() {
 
         <div className="grid gap-6 lg:grid-cols-[1fr_360px] lg:items-start">
           <section aria-label="Các món đã chọn" className="space-y-3">
-            {items.map((item) => {
-              const limit = limits.get(item.cartItemId) ?? { max: 99, reason: 'max-line' as const };
-              return (
+            {items.map((item) => (
               <article
                 key={item.cartItemId}
                 data-testid={`cart-item-${item.cartItemId}`}
@@ -177,17 +156,13 @@ export default function CartPage() {
                     <p className="mt-2 text-sm font-bold text-emerald-800">
                       {item.lineTotal.toLocaleString('vi-VN')}₫
                     </p>
-                    {item.qty > limit.max ? (
+                    {exceedsStock(item.product, items) && (
                       <p role="alert" data-testid={`stock-warning-${item.cartItemId}`} className="mt-1 text-xs font-medium text-red-600">
-                        {limit.max === 0
-                          ? `${limitMessage(limit, item.size)} Vui lòng xóa khỏi giỏ.`
-                          : `${limitMessage(limit, item.size)} Vui lòng giảm số lượng.`}
+                        {isOutOfStock(item.product)
+                          ? 'Món này đã hết hàng, vui lòng xóa khỏi giỏ.'
+                          : `Chỉ còn ${item.product.stock} ly, vui lòng giảm số lượng.`}
                       </p>
-                    ) : (item.qty >= limit.max || limitHit === item.cartItemId) && limit.reason !== 'none' ? (
-                      <p role="status" data-testid={`stock-cap-${item.cartItemId}`} className="mt-1 text-xs font-medium text-amber-700">
-                        {limitMessage(limit, item.size)}
-                      </p>
-                    ) : null}
+                    )}
                     {/* Mục 2.2: tồn kho topping lấy từ GET /cart (giỏ đã lưu) hoặc trang chi tiết món. */}
                     {shortToppings(item, items).map((topping) => (
                       <p
@@ -204,20 +179,34 @@ export default function CartPage() {
                   </div>
 
                   <div className="flex items-center justify-between gap-3 sm:justify-end">
-                    <div className="rounded-full border border-black bg-white p-1">
-                      {/* Nút + khoá khi dòng này đã lấy hết phần nguyên liệu / topping còn lại
-                          (tính cả các dòng khác trong giỏ) hoặc chạm 99 ly. Gõ số lớn hơn thì tự kẹp lại. */}
-                      <QtyInput
-                        value={item.qty}
-                        max={Math.max(item.qty > limit.max ? item.qty : 1, limit.max)}
-                        testId={`qty-input-${item.cartItemId}`}
-                        onChange={(qty) => {
-                          setLimitHit(null);
-                          updateQty(item.cartItemId, Math.min(qty, Math.max(1, limit.max)));
-                        }}
-                        onLimit={() => setLimitHit(item.cartItemId)}
-                        onBelowOne={() => handleRemove(item.cartItemId)}
-                      />
+                    <div className="flex items-center gap-2 rounded-full border border-black bg-white p-1">
+                      <button
+                        type="button"
+                        aria-label="Giảm số lượng"
+                        onClick={() =>
+                          item.qty === 1
+                            ? handleRemove(item.cartItemId)
+                            : updateQty(item.cartItemId, item.qty - 1)
+                        }
+                        className="h-8 w-8 rounded-full bg-white text-lg font-bold text-[#002C22] transition hover:bg-[#002C22] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#002C22]"
+                      >
+                        −
+                      </button>
+                      <span key={item.qty} className="w-5 animate-pop text-center text-sm font-bold text-black">{item.qty}</span>
+                      <button
+                        type="button"
+                        aria-label="Tăng số lượng"
+                        // Mục 5: đã lấy hết số ly còn trong kho (tính chung mọi dòng cùng món) thì khoá nút +.
+                        // Mục 2.1: cũng khoá khi một topping của ly này đã hết phần.
+                        disabled={
+                          remainingForCart(item.product, items) <= 0 ||
+                          remainingForToppings(item.toppings, items) <= 0
+                        }
+                        onClick={() => updateQty(item.cartItemId, item.qty + 1)}
+                        className="h-8 w-8 rounded-full bg-white text-lg font-bold text-[#002C22] transition hover:bg-[#002C22] hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#002C22] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white disabled:hover:text-[#002C22]"
+                      >
+                        +
+                      </button>
                     </div>
                     <button
                       type="button"
@@ -230,8 +219,7 @@ export default function CartPage() {
                   </div>
                 </div>
               </article>
-              );
-            })}
+            ))}
           </section>
 
           <aside className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm lg:sticky lg:top-6">
@@ -286,17 +274,11 @@ export default function CartPage() {
               </div>
             </div>
 
-            {overLimit && (
-              <p role="alert" data-testid="cart-over-limit" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700">
-                Có món vượt quá số nguyên liệu còn lại. Vui lòng giảm số lượng hoặc xóa món đó trước khi thanh toán.
-              </p>
-            )}
             <button
               type="button"
               data-testid="proceed-checkout-btn"
               onClick={handleProceedCheckout}
-              disabled={overLimit}
-              className="mt-5 min-h-12 w-full rounded-xl bg-emerald-900 px-4 py-3 font-semibold text-white transition hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900 disabled:cursor-not-allowed disabled:opacity-50"
+              className="mt-5 min-h-12 w-full rounded-xl bg-emerald-900 px-4 py-3 font-semibold text-white transition hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-900"
             >
               {/* US-05: nút Thanh toán hiển thị tổng tiền (đã trừ giảm giá). */}
               Thanh toán · {getTotalPrice().toLocaleString('vi-VN')}₫

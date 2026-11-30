@@ -136,6 +136,12 @@ export interface Order {
     paidAt: string;
     loyaltyPointsEarned: number;
   } | null;
+  /** Có khi đơn đã thanh toán rồi bị hủy: tiền đã hoàn lại cho khách. */
+  refund?: {
+    method: 'WALLET' | 'CARD';
+    amount: number;
+    refundedAt: string;
+  } | null;
   items?: Array<{
     id?: string;
     productId: string;

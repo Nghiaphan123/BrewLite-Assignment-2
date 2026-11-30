@@ -9,11 +9,14 @@ import { Order } from '@/types';
 import { DetailLinesSkeleton } from '@/components/Skeleton';
 import {
   STATUS_LABELS,
+  canCustomerCancel,
   formatVnd,
   getOrderDiscount,
   isOrderStatus,
   isPaidStatus,
 } from '@/features/orders/order-display';
+
+const METHOD_LABELS = { WALLET: 'ví điện tử', CARD: 'thẻ ngân hàng' } as const;
 
 function OrderConfirmationContent() {
   const params = useParams();
@@ -26,6 +29,9 @@ function OrderConfirmationContent() {
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [justCancelled, setJustCancelled] = useState(false);
 
   useEffect(() => {
     apiClient
@@ -40,6 +46,37 @@ function OrderConfirmationContent() {
       })
       .finally(() => setLoading(false));
   }, [orderId]);
+
+  // Khách tự hủy đơn. Đơn đã thanh toán thì API hoàn tiền, trả lại điểm thưởng và lượt dùng mã giảm giá.
+  const handleCancel = async () => {
+    if (!order?.code) return;
+    const question =
+      order.status === 'PAID'
+        ? `Hủy đơn #${order.code}? Bạn sẽ được hoàn ${formatVnd(order.total)} và điểm thưởng của đơn này sẽ bị trừ lại.`
+        : `Hủy đơn #${order.code}?`;
+    if (!window.confirm(question)) return;
+
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      const updated = await apiClient.cancelMyOrder(order.code);
+      // Giữ các trường danh sách đã có (giảm giá...), lấy trạng thái và thông tin hoàn tiền mới từ server.
+      setOrder((prev) => (prev ? { ...prev, ...updated } : updated));
+      setJustCancelled(true);
+    } catch (err) {
+      setCancelError(err instanceof Error ? err.message : 'Không thể hủy đơn hàng.');
+      // Có thể quán vừa bắt đầu pha: tải lại để hiện đúng trạng thái hiện tại.
+      apiClient
+        .getMyOrders()
+        .then((orders) => {
+          const fresh = orders.find((o) => o.code === order.code);
+          if (fresh) setOrder((prev) => (prev ? { ...prev, status: fresh.status } : fresh));
+        })
+        .catch(() => undefined);
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   // Trạng thái lấy từ server là chuẩn. ?status= chỉ dùng khi server chưa trả về,
   // và chỉ khi nó là một trạng thái hợp lệ. Không bao giờ tự đoán là "Đã thanh toán".
@@ -129,7 +166,42 @@ function OrderConfirmationContent() {
               <p className="text-stone-800">
                 Tổng tiền: <span className="font-bold">{formatVnd(order.total)}</span>
               </p>
+              {order.refund && (
+                <p data-testid="order-refund" className="font-medium text-emerald-700">
+                  Đã hoàn {formatVnd(order.refund.amount)} về {METHOD_LABELS[order.refund.method] ?? 'phương thức đã thanh toán'}
+                  {' '}lúc {new Date(order.refund.refundedAt).toLocaleString('vi-VN')}
+                </p>
+              )}
             </div>
+
+            {justCancelled && (
+              <p role="status" data-testid="cancel-success" className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+                {order.refund ? 'Đã hủy đơn và hoàn tiền cho bạn.' : 'Đã hủy đơn hàng.'}
+              </p>
+            )}
+
+            {cancelError && (
+              <p role="alert" data-testid="cancel-error" className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                {cancelError}
+              </p>
+            )}
+
+            {canCustomerCancel(order.status) && order.code && (
+              <div className="mt-4">
+                <button
+                  type="button"
+                  data-testid="cancel-order-btn"
+                  onClick={() => void handleCancel()}
+                  disabled={cancelling}
+                  className="w-full rounded-xl border border-red-300 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:opacity-50"
+                >
+                  {cancelling ? 'Đang hủy...' : order.status === 'PAID' ? 'Hủy đơn & hoàn tiền' : 'Hủy đơn'}
+                </button>
+                <p className="mt-1 text-center text-xs text-stone-500">
+                  Chỉ hủy được khi quán chưa bắt đầu pha chế.
+                </p>
+              </div>
+            )}
 
             {order.items && order.items.length > 0 ? (
               <div className="mt-4">

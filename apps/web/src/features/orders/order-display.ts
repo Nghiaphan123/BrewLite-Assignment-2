@@ -14,6 +14,16 @@ export const STATUS_LABELS: Record<Order['status'], string> = {
 /** Các trạng thái có nghĩa là đơn đã được trả tiền thành công (ADR 0004 D1). */
 export const PAID_STATUSES: Order['status'][] = ['PAID', 'PREPARING', 'READY', 'COMPLETED'];
 
+/**
+ * Khách tự hủy được đơn khi quán chưa bắt đầu pha (giống API `POST /orders/:code/cancel`).
+ * Đơn PAID bị hủy thì được hoàn tiền.
+ */
+export const CUSTOMER_CANCELLABLE: Order['status'][] = ['PENDING', 'PAYMENT_FAILED', 'PAID'];
+
+export function canCustomerCancel(status: Order['status'] | null | undefined): boolean {
+  return !!status && CUSTOMER_CANCELLABLE.includes(status);
+}
+
 export function isOrderStatus(value: string | null | undefined): value is Order['status'] {
   return !!value && value in STATUS_LABELS;
 }

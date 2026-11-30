@@ -188,6 +188,16 @@ export const apiClient = {
     return handleResponse<Order>(res);
   },
 
+  // POST /orders/:code/cancel — khách tự hủy đơn của mình (hoàn tiền nếu đã thanh toán).
+  // Chỉ được khi đơn còn PENDING / PAYMENT_FAILED / PAID; quán đã pha thì API trả 409.
+  async cancelMyOrder(code: string): Promise<Order> {
+    const res = await apiFetch(`${API_BASE_URL}/orders/${encodeURIComponent(code)}/cancel`, {
+      method: 'POST',
+      headers: getAuthHeaders(),
+    });
+    return handleResponse<Order>(res);
+  },
+
   // POST /promotions/validate — kiểm tra mã, không tính lượt dùng
   async validatePromotion(code: string, subtotal: number): Promise<Promotion & { discountAmount: number }> {
     const res = await apiFetch(`${API_BASE_URL}/promotions/validate`, {

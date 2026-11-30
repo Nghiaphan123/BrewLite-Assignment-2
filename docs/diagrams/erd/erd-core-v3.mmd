@@ -1,0 +1,191 @@
+%% BrewLite ERD v3 - ingredient-based stock (PR #10, migration 20261130171552_add_ingredient_inventory)
+%% Source of truth: apps/api/prisma/schema.prisma
+%% Money is stored as whole VND integers; primary IDs are UUIDs.
+%% .
+%% What changed from v2:
+%%   - PRODUCT has no stock and no version column any more. A drink has no stock of its own:
+%%     the number of cups shown on the menu is computed from INGREDIENT.stock and the recipe
+%%     (modules/inventory/recipe.ts, cupsAvailable).
+%%   - INGREDIENT: what the shop actually keeps (coffee in grams, milk in millilitres,
+%%     plastic cups and lids in pieces), with a low-stock warning threshold.
+%%   - RECIPE_ITEM: the recipe of a drink, one row per ingredient, amount for one size S cup.
+%%     Size M uses 125 % and size L 150 % of a GRAM or MILLILITER amount (rounded up);
+%%     a PIECE amount does not change with the size.
+%%   - INGREDIENT_RECEIPT: one stock purchase (admin "nhập hàng"): quantity, cost, who entered it.
+%%   - ORDER_INGREDIENT: how much of each ingredient a paid order took. Cancelling a PAID order
+%%     gives back exactly these amounts, even if the recipe was edited after the payment.
+%%   - LOYALTY_TRANSACTION: points earned by an order and their reversal when it is cancelled.
+%% .
+%% Keys:
+%%   RECIPE_ITEM PK = (productId, ingredientId); ORDER_INGREDIENT PK = (orderId, ingredientId);
+%%   ORDER_ITEM_TOPPING PK = (orderItemId, toppingId); PAYMENT unique = (userId, idempotencyKey);
+%%   LOYALTY_TRANSACTION unique = (orderId, type).
+%% CartItem.toppingIds is an array of IDs and has no Topping foreign key.
+%% .
+%% Enums:
+%%   Size: S | M | L
+%%   IngredientUnit: GRAM | MILLILITER | PIECE
+%%   OrderStatus: PENDING | PAID | PAYMENT_FAILED | PREPARING | READY | COMPLETED | CANCELLED
+%%   PaymentMethod: WALLET | CARD
+%%   PaymentStatus: SUCCESS | FAILED | REFUNDED
+%%   PromotionType: PERCENT | FIXED
+%%   LoyaltyTransactionType: EARN | REVERSAL
+
+erDiagram
+    USER ||--o{ ORDER : "places"
+    USER ||--o{ PAYMENT : "makes"
+    USER ||--o| CART : "has"
+    USER ||--o{ LOYALTY_TRANSACTION : "earns"
+    USER |o--o{ INGREDIENT_RECEIPT : "enters (admin)"
+    CART ||--o{ CART_ITEM : "contains"
+    PRODUCT ||--o{ CART_ITEM : "selected for"
+    PRODUCT ||--o{ RECIPE_ITEM : "is made with"
+    INGREDIENT ||--o{ RECIPE_ITEM : "used in"
+    INGREDIENT ||--o{ INGREDIENT_RECEIPT : "restocked by"
+    INGREDIENT ||--o{ ORDER_INGREDIENT : "taken by"
+    PROMOTION |o--o{ ORDER : "applied to"
+    ORDER ||--o{ ORDER_ITEM : "contains"
+    PRODUCT ||--o{ ORDER_ITEM : "ordered as"
+    ORDER_ITEM ||--o{ ORDER_ITEM_TOPPING : "has"
+    TOPPING ||--o{ ORDER_ITEM_TOPPING : "selected as"
+    ORDER ||--o{ PAYMENT : "attempts"
+    ORDER ||--o{ ORDER_INGREDIENT : "used"
+    ORDER ||--o{ LOYALTY_TRANSACTION : "records"
+
+    USER {
+        uuid id PK
+        string name
+        string email UK "unique, lowercase"
+        string passwordHash
+        string role "CUSTOMER or ADMIN"
+        boolean blocked "default false"
+        int loyaltyPoints "default 0"
+        datetime createdAt
+    }
+
+    PRODUCT {
+        uuid id PK
+        string name
+        int price "whole VND; size S price"
+        string imageUrl
+    }
+
+    INGREDIENT {
+        uuid id PK
+        string name UK "e.g. Robusta, sua dac, ly nhua"
+        IngredientUnit unit "GRAM, MILLILITER or PIECE"
+        int stock "default 0; in the unit above"
+        int lowStockThreshold "default 0; admin warning"
+        datetime createdAt
+    }
+
+    RECIPE_ITEM {
+        uuid productId PK, FK "composite PK"
+        uuid ingredientId PK, FK "composite PK"
+        int amount "for one size S cup"
+    }
+
+    INGREDIENT_RECEIPT {
+        uuid id PK
+        uuid ingredientId FK
+        int quantity "added to stock"
+        int cost "whole VND; default 0"
+        string note "optional"
+        uuid createdById FK "optional; admin user"
+        datetime createdAt
+    }
+
+    ORDER_INGREDIENT {
+        uuid orderId PK, FK "composite PK"
+        uuid ingredientId PK, FK "composite PK"
+        int quantity "taken at payment; returned on cancel"
+    }
+
+    TOPPING {
+        uuid id PK
+        string name UK
+        int price "whole VND"
+        int stock "default 50; portions"
+        boolean active "default true"
+    }
+
+    CART {
+        uuid id PK
+        uuid userId FK "unique"
+        string promoCode "optional"
+        datetime updatedAt
+    }
+
+    CART_ITEM {
+        uuid id PK
+        uuid cartId FK
+        uuid productId FK
+        Size size
+        int qty
+        string[] toppingIds "IDs only, no FK"
+    }
+
+    ORDER {
+        uuid id PK
+        string code UK "BL-YYYY-NNNN"
+        uuid userId FK
+        OrderStatus status "default PENDING"
+        int subtotal
+        int discountAmount "default 0"
+        int total
+        uuid promotionId FK "optional"
+        string promoCode "optional"
+        datetime createdAt
+        datetime updatedAt
+    }
+
+    ORDER_ITEM {
+        uuid id PK
+        uuid orderId FK
+        uuid productId FK
+        Size size
+        int qty
+        int unitPrice "snapshot at order time"
+        int lineTotal
+    }
+
+    ORDER_ITEM_TOPPING {
+        uuid orderItemId PK, FK "composite PK"
+        uuid toppingId PK, FK "composite PK"
+        int unitPrice "snapshot at order time"
+    }
+
+    PAYMENT {
+        uuid id PK
+        uuid orderId FK
+        uuid userId FK
+        string idempotencyKey "unique with userId"
+        string requestHash
+        int amount "whole VND"
+        PaymentMethod method
+        PaymentStatus status
+        datetime createdAt
+        datetime refundedAt "optional"
+    }
+
+    PROMOTION {
+        uuid id PK
+        string code UK
+        PromotionType type
+        int value
+        int minOrderTotal "default 0"
+        datetime validFrom
+        datetime validTo
+        boolean active "default true"
+        int usageLimit "optional"
+        int usedCount "default 0"
+    }
+
+    LOYALTY_TRANSACTION {
+        uuid id PK
+        uuid userId FK
+        uuid orderId FK "unique with type"
+        LoyaltyTransactionType type "EARN or REVERSAL"
+        int points
+        datetime createdAt
+    }

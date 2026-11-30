@@ -138,6 +138,15 @@ Cả ba thành phần chạy trên **một tài khoản Render**. GitHub Actions
 
 `<owner>` là tên tài khoản hoặc tổ chức GitHub chứa repo, viết thường (ví dụ `nghiaphan123`).
 
+**Quy trình phát hành hằng ngày** (sau khi đã cài đặt xong 10.1–10.6):
+
+1. Tạo nhánh mới, sửa code, mở **Pull Request** vào `main`.
+2. CI chạy trên PR. Nhánh `main` được bảo vệ: cả 3 check (`API install, lint, test, build`, `Web install, lint, test, build`, `Browser E2E`) phải xanh thì nút Merge mới mở. Không ai push thẳng lên `main` được, kể cả admin.
+3. **Merge PR.** CI chạy lại trên `main`. Nếu xanh, `cd.yml` **tự chạy** (`workflow_run`), build đúng commit vừa được test, deploy lên Render rồi chạy smoke test.
+4. Khoảng 3–5 phút sau, onrender.com chạy bản mới. Xem tiến trình ở tab **Actions → CD**.
+
+Gắn tag `v*` vẫn dùng được để đánh dấu một phiên bản, hoặc để **deploy lại một commit cũ** khi cần rollback.
+
 ### 10.1. Đẩy image lần đầu (bắt buộc trước khi tạo service)
 
 Render chỉ tạo được service từ một image đã tồn tại, và các lần deploy sau chỉ được đổi tag. Vì vậy phải có image trên GHCR trước.
@@ -244,12 +253,13 @@ Image tạo ở bước 10.1 chưa biết URL của API, nên trang web lúc nà
 
 ### 10.7. Rollback và xử lý sự cố
 
-- **Rollback:** Render → service → **Manual Deploy → Deploy an existing image**, rồi nhập tag SHA trước đó. Có thể làm tương tự bằng cách chạy lại `cd.yml` trên tag cũ. Migration đã chạy thì không bị đảo ngược.
+- **Rollback:** Render → service → **Manual Deploy → Deploy an existing image**, rồi nhập tag SHA trước đó. Cũng có thể gắn tag `v*` vào commit cũ, hoặc tạo PR revert rồi merge (CD sẽ tự deploy bản đã revert). Migration đã chạy thì không bị đảo ngược.
+- **Merge xong nhưng CD không chạy:** CI trên `main` bị đỏ (CD chỉ chạy khi CI xanh), hoặc thay đổi trigger trong `cd.yml` chưa nằm trên `main` (GitHub chỉ chạy `workflow_run` từ bản file trên nhánh mặc định).
 - **`Missing GitHub secret: …`:** thiếu secret ở bước 10.6.2. Thêm xong, mở run → **Re-run jobs**.
 - **Render báo không kéo được image (`unauthorized`):** credential ở bước 10.2 sai, hoặc token thiếu quyền `read:packages` hay đã hết hạn.
 - **Deploy báo lỗi `imageUrl`:** chỉ tag được phép khác. Host, owner và tên image phải giống hệt image lúc tạo service.
 - **API không lên, log báo `JWT_SECRET must be set…`:** `JWT_SECRET` thiếu hoặc ngắn hơn 32 ký tự.
 - **API không lên, log báo lỗi migrate hoặc `P1001`:** `DATABASE_URL` sai, hoặc database khác vùng với API (khi đó URL nội bộ không dùng được).
 - **Menu hiện chữ nhưng không hiện ảnh món:** thiếu `WEB_ORIGIN` trên `brewlite-api` (API trả ảnh dạng `http://localhost:3000/...`). Đặt `WEB_ORIGIN` = URL web rồi lưu; không cần deploy lại web.
-- **Web mở được nhưng báo lỗi mạng hoặc CORS:** `CORS_ORIGIN` khác URL web, hoặc image web được build khi `API_PUBLIC_ORIGIN` chưa đúng. Sửa secret rồi gắn tag mới.
+- **Web mở được nhưng báo lỗi mạng hoặc CORS:** `CORS_ORIGIN` khác URL web, hoặc image web được build khi `API_PUBLIC_ORIGIN` chưa đúng. Sửa secret rồi deploy lại (gắn tag mới, hoặc chạy tay **Actions → CD → Run workflow** trên `main`).
 - **Lần mở đầu tiên rất chậm:** service gói free ngủ sau một thời gian không có truy cập. Trước buổi demo, mở URL web và `/api/v1/health` trước vài phút.

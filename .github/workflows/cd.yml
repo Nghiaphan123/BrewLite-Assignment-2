@@ -1,13 +1,24 @@
-# Assignment 2 Task 5.3. Runs on a version tag or a manual dispatch.
+# Assignment 2 Task 5.3. Continuous deployment to Render.
 # It refuses to deploy if the Render secrets are missing. It does not invent a URL.
 #
-# First-time setup: Render creates an image-backed service only from an image
-# that already exists, and a later deploy may change only the tag. Run this
-# workflow once by hand with "push_only" ticked: it builds and pushes both
-# images to GHCR and stops before any Render step (docs/deployment.md §10).
+# When it runs:
+# - After the CI workflow succeeds on a push to main. main is protected: a change
+#   reaches it only by merging a pull request whose CI is green, so "merge" means
+#   "deploy". CI runs again on main and a red run deploys nothing.
+# - On a version tag v* (manual release, or redeploying an older commit to roll back).
+# - By hand (workflow_dispatch). With "push_only" ticked it only builds and pushes
+#   the images (first-time setup: Render creates an image-backed service only
+#   from an image that already exists; docs/deployment.md §10.1).
+#
+# GitHub runs a workflow_run workflow from the copy of this file on main, so a
+# change to this trigger takes effect once it is merged.
 name: CD
 
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
   push:
     tags: ['v*']
   workflow_dispatch:
@@ -21,15 +32,30 @@ permissions:
   contents: read
   packages: write
 
+# Deploys queue one after another; a running deploy is never cancelled halfway.
+concurrency:
+  group: cd-production
+  cancel-in-progress: false
+
 env:
   REGISTRY: ghcr.io
+  # The commit to build and deploy: for workflow_run, the commit CI just tested
+  # (main may have moved since); otherwise the tag or dispatched commit.
+  RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
   deploy:
     name: Build, push, deploy, smoke
+    # From CI: deploy only a green run triggered by a push to main, never a pull request.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
 
       - name: Require deploy secrets
         if: ${{ !inputs.push_only }}
@@ -55,8 +81,9 @@ jobs:
         id: images
         run: |
           owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
-          echo "api=${{ env.REGISTRY }}/${owner}/brewlite-api:${{ github.sha }}" >> "$GITHUB_OUTPUT"
-          echo "web=${{ env.REGISTRY }}/${owner}/brewlite-web:${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          echo "api=${{ env.REGISTRY }}/${owner}/brewlite-api:${RELEASE_SHA}" >> "$GITHUB_OUTPUT"
+          echo "web=${{ env.REGISTRY }}/${owner}/brewlite-web:${RELEASE_SHA}" >> "$GITHUB_OUTPUT"
+          echo "Release commit: ${RELEASE_SHA} (trigger: ${{ github.event_name }})"
 
       - uses: docker/login-action@v3
         with:
@@ -92,7 +119,7 @@ jobs:
             --header "Content-Type: application/json" \
             --data "{\"imageUrl\":\"${IMAGE}\"}" \
             --output /tmp/api-deploy.json
-          echo "Requested API deploy for commit ${{ github.sha }}"
+          echo "Requested API deploy for commit ${RELEASE_SHA}"
 
       - name: Deploy web image
         if: ${{ !inputs.push_only }}
@@ -108,7 +135,7 @@ jobs:
             --header "Content-Type: application/json" \
             --data "{\"imageUrl\":\"${IMAGE}\"}" \
             --output /tmp/web-deploy.json
-          echo "Requested web deploy for commit ${{ github.sha }}"
+          echo "Requested web deploy for commit ${RELEASE_SHA}"
 
       - name: Smoke test
         if: ${{ !inputs.push_only }}

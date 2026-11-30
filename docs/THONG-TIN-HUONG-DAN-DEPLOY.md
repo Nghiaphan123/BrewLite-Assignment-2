@@ -44,7 +44,8 @@ flowchart LR
     A -- "Internal URL<br/>(mạng nội bộ)" --> D
 
     R -- "PR / push main" --> CI
-    R -- "tag v*" --> CD
+    CI -- "xanh trên main<br/>(workflow_run)" --> CD
+    R -- "tag v* / chạy tay" --> CD
     CD -- "docker push" --> G
     CD -- "POST /deploys<br/>(RENDER_API_KEY)" --> RD
     W -. "pull image" .-> G
@@ -138,28 +139,43 @@ flowchart LR
 
 ### 3.3 CD (`cd.yml`): đưa bản đã kiểm tra lên production
 
-Chạy khi **push tag `v*`** (`cd.yml` dòng 12) hoặc **chạy tay** (`workflow_dispatch`, dòng 13, có ô tick `push_only` ở dòng 15).
+`cd.yml` chạy trong 3 trường hợp:
+
+| Trigger | Dòng trong `cd.yml` | Khi nào dùng |
+|---|---|---|
+| **`workflow_run`**: CI trên `main` kết thúc **xanh**, và lần chạy CI đó do push vào `main` | dòng 18, điều kiện ở dòng 50 | **Cách deploy hằng ngày**: merge PR là deploy |
+| **push tag `v*`** | dòng 23 | Đánh dấu một phiên bản, hoặc deploy lại commit cũ để rollback |
+| **`workflow_dispatch`** (chạy tay), có ô `push_only` | dòng 24–26 | Cài đặt lần đầu (`push_only`), hoặc deploy lại bằng tay |
+
+Ba chỗ bảo đảm an toàn:
+- **Nhánh `main` được bảo vệ**: chỉ vào được qua PR có CI xanh, và admin cũng không bỏ qua được.
+- **`RELEASE_SHA`** (dòng 44) = commit mà CI vừa test (`workflow_run.head_sha`). Dù `main` đã có commit mới hơn, CD vẫn build đúng commit đã test.
+- **`concurrency: cd-production`** (dòng 36): các lần deploy xếp hàng lần lượt, không bao giờ hủy một lần deploy đang chạy dở.
 
 ```mermaid
 flowchart TD
-    T(["git push tag v1.0.0"]) --> C1
-    P(["Chạy tay, tick push_only"]) --> C1
-    C1["checkout"] --> C2{"push_only?"}
-    C2 -- không --> C3["Kiểm tra đủ 4 secret<br/>(dòng 34–35)"]
+    M(["Merge PR vào main"]) --> CIm["CI chạy trên main"]
+    CIm --> OK{"CI xanh<br/>và là push vào main?"}
+    OK -- "không" --> STOP(["Không deploy"])
+    OK -- "có (workflow_run)" --> C1
+    T(["git push tag v*"]) --> C1
+    P(["Chạy tay<br/>(có thể tick push_only)"]) --> C1
+    C1["checkout RELEASE_SHA<br/>(dòng 44)"] --> C2{"push_only?"}
+    C2 -- không --> C3["Kiểm tra đủ 4 secret<br/>(dòng 60)"]
     C2 -- có --> C4
-    C3 --> C4["Đặt tên image, tag = commit SHA<br/>(dòng 54)"]
-    C4 --> C5["Đăng nhập GHCR bằng GITHUB_TOKEN<br/>(dòng 61)"]
-    C5 --> C6["Build + push brewlite-api<br/>(dòng 69)"]
-    C6 --> C7["Build + push brewlite-web<br/>NEXT_PUBLIC_API_URL = API_PUBLIC_ORIGIN/api/v1<br/>(dòng 75–79)"]
+    C3 --> C4["Tên image, tag = RELEASE_SHA<br/>(dòng 80)"]
+    C4 --> C5["Đăng nhập GHCR bằng GITHUB_TOKEN<br/>(dòng 88)"]
+    C5 --> C6["Build + push brewlite-api<br/>(dòng 96)"]
+    C6 --> C7["Build + push brewlite-web<br/>NEXT_PUBLIC_API_URL = API_PUBLIC_ORIGIN/api/v1<br/>(dòng 102–106)"]
     C7 --> C8{"push_only?"}
     C8 -- có --> END1(["Dừng: chỉ có image trên GHCR"])
-    C8 -- không --> C9["POST api.render.com/.../deploys<br/>imageUrl = brewlite-api:sha<br/>(dòng 81–90)"]
-    C9 --> C10["POST .../deploys<br/>imageUrl = brewlite-web:sha<br/>(dòng 97–106)"]
-    C10 --> C11["Smoke test: GET /api/v1/health<br/>tối đa 12 lần (dòng 113)"]
+    C8 -- không --> C9["POST api.render.com/.../deploys<br/>imageUrl = brewlite-api:sha<br/>(dòng 108–117)"]
+    C9 --> C10["POST .../deploys<br/>imageUrl = brewlite-web:sha<br/>(dòng 124–133)"]
+    C10 --> C11["Smoke test: GET /api/v1/health<br/>tối đa 12 lần (dòng 140)"]
     C11 --> END2(["Production đã cập nhật"])
 ```
 
-**CI khác CD:** CI trả lời câu hỏi "code có hỏng không" và không đưa gì lên mạng. CD lấy đúng commit đã gắn tag, đóng gói thành image, đưa lên Render, rồi kiểm tra bản mới còn sống.
+**CI khác CD:** CI trả lời câu hỏi "code có hỏng không" và không đưa gì lên mạng. CD lấy đúng commit vừa qua CI, đóng gói thành image, đưa lên Render, rồi kiểm tra bản mới còn sống. Repo đang làm **Continuous Deployment**: merge PR có CI xanh là tự lên production, không cần bấm thêm gì.
 
 ---
 
@@ -178,9 +194,10 @@ sequenceDiagram
     participant A as brewlite-api
     participant D as PostgreSQL
 
-    Dev->>GH: git push origin v1.0.0
-    GH->>CD: event push tag v*
-    CD->>CD: kiểm tra secret, tag = SHA 40d8c7c
+    Dev->>GH: merge PR vào main (CI của PR đã xanh)
+    GH->>GH: CI chạy lại trên main → xanh
+    GH->>CD: event workflow_run (CI completed, success, push)
+    CD->>CD: kiểm tra secret, RELEASE_SHA = commit CI vừa test (ví dụ 40d8c7c)
     CD->>G: docker push brewlite-api:40d8c7c
     CD->>G: docker push brewlite-web:40d8c7c (gắn URL API)
     CD->>R: POST /services/{api}/deploys {imageUrl}
@@ -308,6 +325,8 @@ sequenceDiagram
 
 ## 6. Câu hỏi vấn đáp thường gặp
 
+- **Khi nào code mới lên onrender.com?** Khi PR được merge vào `main` và CI trên `main` xanh. Khi đó `cd.yml` tự chạy qua `workflow_run`. Push thẳng lên `main` bị chặn vì nhánh được bảo vệ. Lúc PR còn mở, CI chỉ kiểm tra chứ không deploy.
+- **Vì sao không deploy ngay khi có push vào `main` mà phải chờ CI trên `main`?** Để kiểm tra thêm một lần nữa: dù PR đã xanh, code sau khi merge vẫn được test lại. Nếu đỏ thì không lên production.
 - **Vì sao dùng GHCR mà không để Render tự build từ Git?** Đề yêu cầu có bước đẩy image lên registry và gắn tag theo commit SHA. Rollback chỉ là deploy lại image có SHA cũ, không phải build lại.
 - **Vì sao tag là SHA mà không dùng `latest`?** Mỗi image ứng với đúng một commit, biết chính xác code nào đang chạy. `latest` thay đổi theo thời gian nên không truy vết được.
 - **Migrate chạy lúc nào?** Khi container API khởi động, **trước** khi API nhận request (`Dockerfile` dòng 28). Migrate lỗi thì container không lên và bản cũ vẫn phục vụ.

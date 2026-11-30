@@ -18,7 +18,8 @@ Do not add a screenshot of another project, a cropped log, or a made-up Actions 
 | CD first image push (`push_only`) | [46374385876](https://github.com/Nghiaphan123/BrewLite-Assignment-2/actions/runs/46374385876): built and pushed `brewlite-api` and `brewlite-web` to GHCR; Render steps skipped by design | Recorded |
 | CD production release | [46390901203](https://github.com/Nghiaphan123/BrewLite-Assignment-2/actions/runs/46390901203) on tag `v1.0.0`: build, push, deploy API, deploy web, smoke `GET /api/v1/health` all green | Recorded |
 | Failed run that blocked merge | — | **Missing.** `gh run list --status failure` returns no failed run in this repository. Create one on a throwaway branch (for example a failing unit test), open a pull request, keep the red check as evidence, then close the pull request without merging. |
-| Branch protection that requires CI | GitHub → Settings → Branches | **Not set** (`main` is not protected). Without it a red check warns but does not block a merge. |
+| Branch protection that requires CI | GitHub → Settings → Branches → `main` | **Set (2026-11-30).** Pull request required; `API install, lint, test, build`, `Web install, lint, test, build` and `Browser E2E` must pass on a branch that is up to date with `main`; admins are included; force-push and deletion are blocked. |
+| Deploy after CI on `main` | `.github/workflows/cd.yml` (`workflow_run` on `CI`) | Configured. Add the first automatic CD run here after the pull request that introduces it is merged. |
 
 The failed run must be a real failure of lint, test, or build. A cancelled run does not count. The log must not contain `JWT_SECRET` or `DATABASE_URL`.
 

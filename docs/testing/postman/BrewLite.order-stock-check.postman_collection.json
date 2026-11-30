@@ -1,0 +1,289 @@
+{
+  "info": {
+    "name": "BrewLite AS2 – Kiểm tra kho khi đặt đơn (CSV)",
+    "description": "Chạy theo dữ liệu (data-driven) với file order-stock-check.csv. Mỗi dòng CSV là một ca: pre-request đặt tồn kho nguyên liệu và chụp số tồn TRƯỚC; request POST /orders; tests so kết quả với CSV và chụp tồn kho SAU (sau khi đặt, sau khi thanh toán, sau khi hủy). Dùng environment \"BrewLite AS2 Local\". Không chạy lên production: collection sửa tồn kho và tạo đơn.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Đặt đơn theo dòng CSV",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// ===== TRƯỚC REQUEST (pre-request) =====",
+              "// Chuẩn bị cho dòng CSV hiện tại:",
+              "//   1. Đăng nhập admin, tạo một khách test (chỉ ở dòng đầu, các dòng sau dùng lại).",
+              "//   2. Tìm món theo cột \"product\".",
+              "//   3. Nếu có cột \"ingredient\" + \"set_stock\": kiểm kê nguyên liệu đó về đúng set_stock",
+              "//      (lưu lại số tồn gốc để trả về sau dòng cuối).",
+              "//   4. Chụp tồn kho các nguyên liệu trong công thức của món -> biến stockBefore.",
+              "const base = pm.environment.get('baseUrl');",
+              "const row = pm.iterationData;",
+              "const headers = (token) => [{ key: 'Content-Type', value: 'application/json' }]",
+              "  .concat(token ? [{ key: 'Authorization', value: 'Bearer ' + token }] : []);",
+              "const send = (method, path, token, body, cb) => pm.sendRequest({",
+              "  url: base + path,",
+              "  method: method,",
+              "  header: headers(token),",
+              "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
+              "}, (err, res) => {",
+              "  if (err) throw err;",
+              "  cb(res);",
+              "});",
+              "",
+              "function ensureAdmin(next) {",
+              "  if (pm.collectionVariables.get('stockAdminToken')) return next();",
+              "  send('POST', '/auth/login', null, {",
+              "    email: pm.environment.get('adminEmail'),",
+              "    password: pm.environment.get('adminPassword'),",
+              "  }, (res) => {",
+              "    pm.collectionVariables.set('stockAdminToken', res.json().accessToken);",
+              "    next();",
+              "  });",
+              "}",
+              "",
+              "function ensureCustomer(next) {",
+              "  if (pm.collectionVariables.get('stockToken')) return next();",
+              "  const email = 'postman-stock-' + Date.now() + '@brewlite.test';",
+              "  const password = pm.environment.get('password');",
+              "  send('POST', '/auth/register', null, { name: 'Postman Kho', email: email, password: password }, () => {",
+              "    send('POST', '/auth/login', null, { email: email, password: password }, (res) => {",
+              "      pm.collectionVariables.set('stockToken', res.json().accessToken);",
+              "      next();",
+              "    });",
+              "  });",
+              "}",
+              "",
+              "function findProduct(next) {",
+              "  send('GET', '/products', null, null, (res) => {",
+              "    const product = res.json().items.find((p) => p.name === row.get('product'));",
+              "    if (!product) throw new Error('Không thấy món \"' + row.get('product') + '\". Hãy chạy npm run db:seed.');",
+              "    pm.collectionVariables.set('stockProductId', product.id);",
+              "    next();",
+              "  });",
+              "}",
+              "",
+              "function setIngredientStock(next) {",
+              "  const name = row.get('ingredient');",
+              "  const value = row.get('set_stock');",
+              "  if (!name || value === '' || value === undefined) return next();",
+              "  const admin = pm.collectionVariables.get('stockAdminToken');",
+              "  send('GET', '/admin/ingredients', admin, null, (res) => {",
+              "    const ingredient = res.json().find((i) => i.name === name);",
+              "    if (!ingredient) throw new Error('Không thấy nguyên liệu \"' + name + '\".');",
+              "    const originals = JSON.parse(pm.collectionVariables.get('stockOriginals') || '{}');",
+              "    if (!(ingredient.id in originals)) originals[ingredient.id] = ingredient.stock;",
+              "    pm.collectionVariables.set('stockOriginals', JSON.stringify(originals));",
+              "    send('PATCH', '/admin/ingredients/' + ingredient.id, admin, { stock: Number(value) }, () => next());",
+              "  });",
+              "}",
+              "",
+              "function snapshot(next) {",
+              "  const admin = pm.collectionVariables.get('stockAdminToken');",
+              "  send('GET', '/admin/products', admin, null, (res) => {",
+              "    const product = res.json().find((p) => p.id === pm.collectionVariables.get('stockProductId'));",
+              "    const snap = {};",
+              "    product.recipe.forEach((r) => { snap[r.name] = { stock: r.ingredientStock, unit: r.unit, amount: r.amount }; });",
+              "    pm.collectionVariables.set('stockBefore', JSON.stringify(snap));",
+              "    pm.collectionVariables.set('cupsBefore', product.stock);",
+              "    next();",
+              "  });",
+              "}",
+              "",
+              "ensureAdmin(() => ensureCustomer(() => findProduct(() => setIngredientStock(() => snapshot(() => {",
+              "  const before = JSON.parse(pm.collectionVariables.get('stockBefore'));",
+              "  console.log('[' + row.get('case') + '] TRƯỚC: ' + Object.keys(before)",
+              "    .map((n) => n + ' = ' + before[n].stock + ' ' + { GRAM: 'g', MILLILITER: 'ml', PIECE: 'cái' }[before[n].unit])",
+              "    .join(', ') + ' | menu: còn ' + pm.collectionVariables.get('cupsBefore') + ' ly');",
+              "})))));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// ===== SAU REQUEST (post-response / tests) =====",
+              "// So sánh với kết quả mong đợi trong CSV, rồi so tồn kho trước và sau:",
+              "//   - Đặt đơn (201 hay 409) KHÔNG đổi tồn kho: kho chỉ bị trừ khi thanh toán.",
+              "//   - Nếu đặt được (201): thanh toán đơn -> mỗi nguyên liệu bị trừ đúng công thức x size x số ly;",
+              "//     rồi khách hủy đơn -> kho trả về đúng như trước.",
+              "//   - Dòng cuối: kiểm kê các nguyên liệu đã sửa về số tồn ban đầu.",
+              "const base = pm.environment.get('baseUrl');",
+              "const row = pm.iterationData;",
+              "const tag = '[' + row.get('case') + '] ';",
+              "const expected = Number(row.get('expected_status'));",
+              "const unitLabel = { GRAM: 'g', MILLILITER: 'ml', PIECE: 'cái' };",
+              "const before = JSON.parse(pm.collectionVariables.get('stockBefore'));",
+              "const admin = pm.collectionVariables.get('stockAdminToken');",
+              "const customer = pm.collectionVariables.get('stockToken');",
+              "const headers = (token, extra) => [{ key: 'Content-Type', value: 'application/json' }]",
+              "  .concat(token ? [{ key: 'Authorization', value: 'Bearer ' + token }] : [])",
+              "  .concat(extra || []);",
+              "const send = (method, path, token, body, cb, extra) => pm.sendRequest({",
+              "  url: base + path,",
+              "  method: method,",
+              "  header: headers(token, extra),",
+              "  body: body ? { mode: 'raw', raw: JSON.stringify(body) } : undefined,",
+              "}, (err, res) => {",
+              "  if (err) throw err;",
+              "  cb(res);",
+              "});",
+              "const fmt = (snap) => Object.keys(snap)",
+              "  .map((n) => n + ' = ' + snap[n].stock + ' ' + unitLabel[snap[n].unit]).join(', ');",
+              "const snapshot = (cb) => send('GET', '/admin/products', admin, null, (res) => {",
+              "  const product = res.json().find((p) => p.id === pm.collectionVariables.get('stockProductId'));",
+              "  const snap = {};",
+              "  product.recipe.forEach((r) => { snap[r.name] = { stock: r.ingredientStock, unit: r.unit, amount: r.amount }; });",
+              "  cb(snap);",
+              "});",
+              "// Lượng một ly theo size, giống API: M 125 %, L 150 % (làm tròn lên); đếm theo cái thì không đổi.",
+              "const perCup = (amount, unit, size) => unit === 'PIECE'",
+              "  ? amount",
+              "  : Math.ceil(amount * { S: 100, M: 125, L: 150 }[size] / 100);",
+              "",
+              "let body = {};",
+              "try { body = pm.response.json(); } catch (e) { body = {}; }",
+              "",
+              "pm.test(tag + row.get('description') + ': HTTP ' + expected, () => pm.response.to.have.status(expected));",
+              "if (row.get('expected_code')) {",
+              "  pm.test(tag + 'code = ' + row.get('expected_code'), () => pm.expect(body.code).to.eql(row.get('expected_code')));",
+              "}",
+              "if (pm.response.code === 409 && row.get('ingredient')) {",
+              "  pm.test(tag + 'details: \"' + row.get('ingredient') + '\" cần ' + row.get('needed') + ', còn ' + row.get('set_stock'), () => {",
+              "    const d = (body.details || []).find((x) => x.name === row.get('ingredient'));",
+              "    pm.expect(d, 'thiếu dòng details cho nguyên liệu').to.exist;",
+              "    pm.expect(d.needed).to.eql(Number(row.get('needed')));",
+              "    pm.expect(d.available).to.eql(Number(row.get('set_stock')));",
+              "  });",
+              "}",
+              "",
+              "function finish() {",
+              "  const last = pm.info.iteration === pm.info.iterationCount - 1;",
+              "  if (!last) return;",
+              "  const originals = JSON.parse(pm.collectionVariables.get('stockOriginals') || '{}');",
+              "  Object.keys(originals).forEach((id) => {",
+              "    send('PATCH', '/admin/ingredients/' + id, admin, { stock: originals[id] }, () => {",
+              "      console.log('Dọn dẹp: trả tồn kho nguyên liệu ' + id + ' về ' + originals[id]);",
+              "    });",
+              "  });",
+              "  pm.collectionVariables.unset('stockOriginals');",
+              "  pm.collectionVariables.unset('stockToken');",
+              "  pm.collectionVariables.unset('stockAdminToken');",
+              "}",
+              "",
+              "snapshot((afterOrder) => {",
+              "  console.log(tag + 'SAU KHI ĐẶT ĐƠN (HTTP ' + pm.response.code + '): ' + fmt(afterOrder));",
+              "  pm.test(tag + 'Đặt đơn không đổi tồn kho: ' + fmt(before) + ' -> ' + fmt(afterOrder), () => {",
+              "    Object.keys(before).forEach((n) => pm.expect(afterOrder[n].stock, n).to.eql(before[n].stock));",
+              "  });",
+              "",
+              "  if (pm.response.code !== 201) return finish();",
+              "",
+              "  // Đặt được: thanh toán để thấy kho bị trừ, rồi hủy để trả kho lại như cũ.",
+              "  const order = body;",
+              "  send('POST', '/payments', customer, { orderId: order.id, method: 'WALLET' }, (payRes) => {",
+              "    pm.test(tag + 'Thanh toán đơn ' + order.code + ': PAID', () => pm.expect(payRes.json().status).to.eql('PAID'));",
+              "    snapshot((afterPay) => {",
+              "      console.log(tag + 'SAU THANH TOÁN: ' + fmt(afterPay));",
+              "      Object.keys(before).forEach((n) => {",
+              "        const used = perCup(before[n].amount, before[n].unit, row.get('size')) * Number(row.get('qty'));",
+              "        pm.test(tag + 'Thanh toán trừ ' + n + ': ' + before[n].stock + ' -> ' + afterPay[n].stock + ' '",
+              "          + unitLabel[before[n].unit] + ' (trừ ' + used + ')', () => {",
+              "          pm.expect(afterPay[n].stock).to.eql(before[n].stock - used);",
+              "        });",
+              "      });",
+              "      send('POST', '/orders/' + order.code + '/cancel', customer, null, (cancelRes) => {",
+              "        pm.test(tag + 'Hủy đơn, hoàn tiền: CANCELLED', () => pm.expect(cancelRes.json().status).to.eql('CANCELLED'));",
+              "        snapshot((afterCancel) => {",
+              "          console.log(tag + 'SAU KHI HỦY: ' + fmt(afterCancel));",
+              "          pm.test(tag + 'Hủy đơn trả kho về như trước: ' + fmt(afterCancel), () => {",
+              "            Object.keys(before).forEach((n) => pm.expect(afterCancel[n].stock, n).to.eql(before[n].stock));",
+              "          });",
+              "          finish();",
+              "        });",
+              "      });",
+              "    });",
+              "  }, [{ key: 'Idempotency-Key', value: pm.variables.replaceIn('{{$guid}}') }]);",
+              "});"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "bearer": [
+            {
+              "key": "token",
+              "value": "{{stockToken}}",
+              "type": "string"
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{baseUrl}}/orders",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "orders"
+          ]
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"items\": [\n    { \"productId\": \"{{stockProductId}}\", \"size\": \"{{size}}\", \"qty\": {{qty}}, \"toppingIds\": [] }\n  ]\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "description": "Cột CSV: case, description, product, size, qty, ingredient, set_stock, needed, expected_status, expected_code."
+      }
+    }
+  ],
+  "variable": [
+    {
+      "key": "stockAdminToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "stockToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "stockProductId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "stockBefore",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "cupsBefore",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "stockOriginals",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}

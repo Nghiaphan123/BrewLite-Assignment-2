@@ -41,6 +41,8 @@ Rationale:
 
 Consequence: a `PENDING` order with a stock-available product can be paid later even if another customer buys the last unit in between. The payment transaction re-checks stock under the lock; if stock is gone, the payment fails with a specific `OUT_OF_STOCK` error, and the order goes to `PAYMENT_FAILED`. This is the correct behavior — "you can start an order, but you can only pay for what's still available."
 
+**Amendment (2026-12-01): availability check at order creation.** Stock now lives in ingredients (drinks are made by recipe, see `api-contract.md` §11.2), and `POST /orders` refuses an order the *current* stock cannot make (ingredients by recipe × size × qty, topping portions, a drink without a recipe) with `409 OUT_OF_STOCK` and a `details` list of shortages. This is a read-only check: nothing is reserved or decremented at creation, so the rest of D1 holds. An abandoned `PENDING` order still holds no stock, and the payment transaction still re-checks with a conditional `UPDATE … WHERE stock >= needed`, because two customers can both create an order for the last cup but only one can pay (graded test (c)). The "zero-stock order is accepted" behaviour described above no longer applies.
+
 **Schema:** `Product.stock Int` and `Product.version Int @default(0)` are in the Task 1.0 ERD (ADR 0003 D-ERD-scope), not added in Phase 5. The lock form (interactive `$transaction` vs. `$queryRaw` with `version`) is still open — see Open questions.
 
 ### D2 — `POST /payments` returns `200` with a status field, not `402`

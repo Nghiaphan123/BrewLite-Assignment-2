@@ -50,8 +50,59 @@ npx -y newman@6 run docs/testing/postman/BrewLite.postman_collection.json -e doc
 
 Kết quả ngày 01/12/2026 trên AS2 ở máy, sau khi chuyển sang tồn kho theo nguyên liệu: **79 request, 147/147 kiểm tra đạt** (đã gồm phần khách tự hủy đơn). Chạy lại lần hai trên cùng database vẫn đạt.
 
+## Collection theo CSV: không đủ nguyên liệu thì không cho đặt đơn
+
+`BrewLite.order-stock-check.postman_collection.json` chỉ có một request, `POST /orders`, chạy lặp theo từng dòng của [`order-stock-check.csv`](order-stock-check.csv) (data-driven). Mỗi dòng là một ca: món, size, số lượng, tồn kho nguyên liệu cần đặt trước, và kết quả mong đợi.
+
+| Cột CSV | Ý nghĩa |
+| --- | --- |
+| `case`, `description` | Số thứ tự và mô tả ca, hiện trong tên các kiểm tra |
+| `product`, `size`, `qty` | Món, size và số ly gửi lên `POST /orders` |
+| `ingredient`, `set_stock` | Nguyên liệu cần kiểm kê về `set_stock` trước khi đặt; để trống thì giữ nguyên kho |
+| `needed` | Lượng nguyên liệu đơn cần: công thức × size × số ly. "Cà phê phin giới hạn" cần 25 g cho size S, 32 g cho M, 38 g cho L |
+| `expected_status`, `expected_code` | Mã HTTP và `code` mong đợi, ví dụ `201`, hoặc `409` + `OUT_OF_STOCK` |
+
+**Trước request (pre-request script):**
+1. Đăng nhập admin và tạo một khách test (chỉ ở dòng đầu).
+2. Tìm món theo tên.
+3. Kiểm kê nguyên liệu về `set_stock`, lưu lại số tồn gốc.
+4. Chụp tồn kho các nguyên liệu trong công thức của món (biến `stockBefore`), in ra console dòng `TRƯỚC: …`.
+
+**Sau request (tests):**
+1. So mã HTTP, `code`, và với lỗi `409` thì so `details` (cần bao nhiêu, còn bao nhiêu) với CSV.
+2. Chụp lại tồn kho và kiểm tra **đặt đơn không làm đổi kho**, kể cả khi đặt được.
+3. Nếu đặt được (`201`):
+   - thanh toán đơn rồi kiểm tra từng nguyên liệu bị trừ đúng công thức × size × số ly (`SAU THANH TOÁN: …`);
+   - khách hủy đơn rồi kiểm tra kho trở về như trước (`SAU KHI HỦY: …`).
+4. Ở dòng cuối: kiểm kê các nguyên liệu đã sửa về số tồn ban đầu.
+
+Chạy trong Postman: **Import** collection, chọn environment **BrewLite AS2 Local**. Mở **Run collection**, ở mục **Data** chọn file `order-stock-check.csv`, rồi **Run**. Mở **Console** (View → Show Postman Console) để xem các dòng `TRƯỚC` / `SAU`.
+
+Chạy bằng Newman (từ thư mục `assignment-2`):
+
+```powershell
+npx -y newman@6 run docs/testing/postman/BrewLite.order-stock-check.postman_collection.json -e docs/testing/postman/BrewLite.local.postman_environment.json -d docs/testing/postman/order-stock-check.csv
+```
+
+Kết quả ngày 01/12/2026 ở máy: **11 dòng CSV, 88 request (gồm các lệnh gọi trong script), 59/59 kiểm tra đạt**, chạy lại lần hai vẫn đạt. Trích hai dòng đầu:
+
+```text
+[1] TRƯỚC: Cà phê phin đặc biệt = 25 g, Ly giấy + nắp (ly nóng) = 300 cái | menu: còn 1 ly
+√  [1] Vừa đủ 1 ly size S: HTTP 201
+√  [1] Đặt đơn không đổi tồn kho: … 25 g … -> … 25 g …
+√  [1] Thanh toán trừ Cà phê phin đặc biệt: 25 -> 0 g (trừ 25)
+√  [1] Thanh toán trừ Ly giấy + nắp (ly nóng): 300 -> 299 cái (trừ 1)
+√  [1] Hủy đơn trả kho về như trước: Cà phê phin đặc biệt = 25 g, Ly giấy + nắp (ly nóng) = 300 cái
+
+[2] TRƯỚC: Cà phê phin đặc biệt = 24 g, Ly giấy + nắp (ly nóng) = 300 cái | menu: còn 0 ly
+√  [2] Thiếu 1 g cho 1 ly size S: HTTP 409
+√  [2] code = OUT_OF_STOCK
+√  [2] details: "Cà phê phin đặc biệt" cần 25, còn 24
+√  [2] Đặt đơn không đổi tồn kho: … 24 g … -> … 24 g …
+```
+
 ## Lưu ý
 
-- **Không chạy collection lên production** (`https://brewlite-api-build.onrender.com/api/v1`). Nó ghi dữ liệu thật: tạo tài khoản, đơn hàng, mã khuyến mãi, và khóa rồi mở lại một tài khoản. Trên production chỉ nên gọi tay các request **chỉ đọc**, như `GET /health` hay `GET /products`.
+- **Không chạy cả hai collection lên production** (`https://brewlite-api-build.onrender.com/api/v1`). Collection theo CSV kiểm kê lại tồn kho nguyên liệu. Collection chính ghi dữ liệu thật: tạo tài khoản, đơn hàng, mã khuyến mãi, và khóa rồi mở lại một tài khoản. Trên production chỉ nên gọi tay các request **chỉ đọc**, như `GET /health` hay `GET /products`.
 - Các nhóm 06–08 giả định `PAYMENT_MOCK_MODE=success`. Nếu đặt `failure`, thanh toán vẫn trả `200` nhưng với `status: PAYMENT_FAILED`.
 - Mật khẩu đăng ký phải có ít nhất 8 ký tự, gồm cả chữ và số. Các biến `password` và `newPassword` trong environment đã đáp ứng điều này.

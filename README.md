@@ -145,7 +145,7 @@ npm run build
 
 The e2e tests use a separate database (`brewlite_test`, created automatically), so demo data is not touched.
 
-**Postman / Newman:** [docs/testing/postman](docs/testing/postman/README.md) contains a collection of 79 requests and 147 checks for the local stack (`http://localhost:3001/api/v1`). Run it with `npx -y newman@6 run docs/testing/postman/BrewLite.postman_collection.json -e docs/testing/postman/BrewLite.local.postman_environment.json`. Do not run it against production: it creates users, orders and promotions.
+**Postman / Newman:** [docs/testing/postman](docs/testing/postman/README.md) contains a collection of 79 requests and 147 checks for the local stack (`http://localhost:3001/api/v1`). Run it with `npx -y newman@6 run docs/testing/postman/BrewLite.postman_collection.json -e docs/testing/postman/BrewLite.local.postman_environment.json`. Do not run it against production: it creates users, orders and promotions. A second, CSV-driven collection (`BrewLite.order-stock-check.postman_collection.json` with `order-stock-check.csv`) checks that an order the ingredients cannot cover is refused with `409 OUT_OF_STOCK`, and logs the stock before and after each order, payment and cancel.
 
 ### Order business-rule test sources
 

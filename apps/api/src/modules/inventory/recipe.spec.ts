@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { amountPerCup, cupsAvailable, ingredientUsage } from './recipe.js';
+import { amountPerCup, cupsAvailable, findShortages, ingredientUsage } from './recipe.js';
 
 describe('amountPerCup', () => {
   it('uses the recipe amount for size S', () => {
@@ -47,6 +47,30 @@ describe('ingredientUsage', () => {
 
   it('is empty for an order of drinks without a recipe', () => {
     expect(ingredientUsage([{ size: 'M', qty: 2, recipe: [] }]).size).toBe(0);
+  });
+});
+
+describe('findShortages', () => {
+  it('lists only what the stock cannot cover, with needed and available', () => {
+    const needed = new Map([
+      ['coffee', 50],
+      ['milk', 60],
+      ['cup', 2],
+    ]);
+    const stock = new Map([
+      ['coffee', 25],
+      ['milk', 1000],
+      ['cup', 2],
+    ]);
+    expect(findShortages(needed, stock)).toEqual([{ id: 'coffee', needed: 50, available: 25 }]);
+  });
+
+  it('enough stock, to the unit: no shortage', () => {
+    expect(findShortages(new Map([['coffee', 25]]), new Map([['coffee', 25]]))).toEqual([]);
+  });
+
+  it('an unknown id counts as 0 available', () => {
+    expect(findShortages(new Map([['ghost', 1]]), new Map())).toEqual([{ id: 'ghost', needed: 1, available: 0 }]);
   });
 });
 

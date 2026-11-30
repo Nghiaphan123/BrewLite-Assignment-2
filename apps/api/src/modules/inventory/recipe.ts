@@ -67,6 +67,30 @@ export function ingredientUsage(lines: readonly UsageLine[]): Map<string, number
   return new Map([...usage].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
+export interface Shortage {
+  id: string;
+  needed: number;
+  available: number;
+}
+
+/**
+ * What an order needs but the stock cannot cover, in the order of `needed`.
+ * An id missing from `stock` counts as 0 available. Used before an order is
+ * created (POST /orders refuses it); the payment still re-checks with a
+ * conditional UPDATE, because nothing is reserved in between.
+ */
+export function findShortages(
+  needed: ReadonlyMap<string, number>,
+  stock: ReadonlyMap<string, number>,
+): Shortage[] {
+  const shortages: Shortage[] = [];
+  for (const [id, amount] of needed) {
+    const available = Math.max(0, stock.get(id) ?? 0);
+    if (amount > available) shortages.push({ id, needed: amount, available });
+  }
+  return shortages;
+}
+
 export interface StockedRecipeLine {
   amount: number;
   unit: IngredientUnitName;

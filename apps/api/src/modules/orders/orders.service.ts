@@ -8,9 +8,12 @@
  *
  * Current operations:
  * - create(userId, items, promoCode?): creates a PENDING order with computed
- *   subtotal, optional discount, and total. Stock is NOT checked or decremented
- *   at order creation (ADR 0004 D1). A zero-stock order is accepted and fails
- *   at payment with OUT_OF_STOCK.
+ *   subtotal, optional discount, and total. An order the current stock cannot
+ *   make (ingredients by recipe x size x qty, topping portions, a drink with
+ *   no recipe) is refused with 409 OUT_OF_STOCK and `details`. Nothing is
+ *   reserved or decremented here (ADR 0004 D1): the payment checks again, so
+ *   two customers racing for the last cup can both create an order but only
+ *   one can pay.
  * - findById(orderId): read an order with its items, 404 if missing.
  * - transition(orderId, nextStatus): inside a transaction, read the order,
  *   assert a manual (non-payment) transition, write the new status. Used by
@@ -34,6 +37,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma.service.js';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -43,6 +47,12 @@ import { calculateUnitPrice } from './pricing.js';
 import { PromotionsService } from '../promotions/promotions.service.js';
 import { loyaltyPointsFor } from '../payments/loyalty.js';
 import { toppingUsage } from './topping-usage.js';
+import {
+  findShortages,
+  ingredientUsage,
+  type IngredientUnitName,
+  type RecipeLine,
+} from '../inventory/recipe.js';
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -109,7 +119,8 @@ export class OrdersService {
    * Creates a new PENDING order.
    * Computes subtotal from server prices, applies promo if provided,
    * generates order code BL-YYYY-NNNN using a DB sequence.
-   * Does NOT decrement stock (stock decrements at PAID per ADR 0004 D1).
+   * Refuses an order the stock cannot make (409 OUT_OF_STOCK) but does NOT
+   * reserve or decrement stock (stock decrements at PAID per ADR 0004 D1).
    * Validates topping IDs and uses their actual prices.
    */
   async create(
@@ -164,6 +175,11 @@ export class OrdersService {
         }
       }
 
+      // 1c. Refuse an order the stock cannot make right now (ingredients by
+      // recipe x size x qty, and topping portions). Nothing is reserved: the
+      // payment re-checks with a conditional UPDATE (ADR 0004 D1).
+      await this.assertStockCovers(tx, items, toppingMap);
+
       // Compute unit prices (size S price + size surcharge + toppings) and subtotal
       const unitPrices = items.map((i, idx) => calculateUnitPrice(
         productPrices[idx],
@@ -216,6 +232,84 @@ export class OrdersService {
         include: { items: true },
       });
     });
+  }
+
+  /**
+   * 409 OUT_OF_STOCK when the current stock cannot make the whole order:
+   * a drink without a recipe, an ingredient short of recipe x size x qty
+   * (added up across lines and drinks), or a topping short of one portion per
+   * cup. `details` lists every shortage with what is needed and what is left,
+   * so the client (or a tester) sees exactly why.
+   */
+  private async assertStockCovers(
+    tx: Prisma.TransactionClient,
+    items: CreateOrderItemInput[],
+    toppingMap: Map<string, { id: string; name: string; stock: number }>,
+  ) {
+    const productIds = [...new Set(items.map((item) => item.productId))];
+    const [recipes, products] = await Promise.all([
+      tx.recipeItem.findMany({
+        where: { productId: { in: productIds } },
+        select: {
+          productId: true,
+          ingredientId: true,
+          amount: true,
+          ingredient: { select: { name: true, unit: true, stock: true } },
+        },
+      }),
+      tx.product.findMany({ where: { id: { in: productIds } }, select: { id: true, name: true } }),
+    ]);
+
+    const recipeByProduct = new Map<string, RecipeLine[]>();
+    const ingredientInfo = new Map<string, { name: string; unit: IngredientUnitName; stock: number }>();
+    for (const row of recipes) {
+      const lines = recipeByProduct.get(row.productId) ?? [];
+      lines.push({ ingredientId: row.ingredientId, amount: row.amount, unit: row.ingredient.unit });
+      recipeByProduct.set(row.productId, lines);
+      ingredientInfo.set(row.ingredientId, row.ingredient);
+    }
+
+    const details: Array<Record<string, unknown>> = [];
+    for (const product of products) {
+      if (!recipeByProduct.has(product.id)) {
+        details.push({ type: 'PRODUCT', id: product.id, name: product.name, reason: 'NO_RECIPE' });
+      }
+    }
+
+    const ingredientsNeeded = ingredientUsage(
+      items
+        .filter((item) => recipeByProduct.has(item.productId))
+        .map((item) => ({ size: item.size, qty: item.qty, recipe: recipeByProduct.get(item.productId)! })),
+    );
+    const ingredientStock = new Map([...ingredientInfo].map(([id, info]) => [id, info.stock]));
+    for (const shortage of findShortages(ingredientsNeeded, ingredientStock)) {
+      const info = ingredientInfo.get(shortage.id)!;
+      details.push({ type: 'INGREDIENT', ...shortage, name: info.name, unit: info.unit });
+    }
+
+    const toppingsNeeded = toppingUsage(
+      items.map((item) => ({ qty: item.qty, toppingIds: item.toppingIds ?? [] })),
+    );
+    const toppingStock = new Map([...toppingMap].map(([id, topping]) => [id, topping.stock]));
+    for (const shortage of findShortages(toppingsNeeded, toppingStock)) {
+      details.push({ type: 'TOPPING', ...shortage, name: toppingMap.get(shortage.id)!.name, unit: 'PORTION' });
+    }
+
+    if (details.length > 0) {
+      const unitLabel: Record<string, string> = { GRAM: 'g', MILLILITER: 'ml', PIECE: 'pcs', PORTION: 'portions' };
+      const parts = details.map((d) =>
+        d.reason === 'NO_RECIPE'
+          ? `${d.name} (no recipe)`
+          : `${d.name} (needs ${d.needed} ${unitLabel[d.unit as string]}, ${d.available} left)`,
+      );
+      throw new ConflictException({
+        statusCode: 409,
+        error: 'Conflict',
+        message: `Not enough stock for this order: ${parts.join('; ')}`,
+        code: 'OUT_OF_STOCK',
+        details,
+      });
+    }
   }
 
   /**

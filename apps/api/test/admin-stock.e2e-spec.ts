@@ -261,12 +261,17 @@ describe('Admin stock and topping stock', () => {
       expect(await ingredientStock(cup.id)).toBe(10);
     });
 
-    it('a drink without a recipe cannot be paid (409 OUT_OF_STOCK)', async () => {
-      const drink = await seedDrink([]);
+    it('a drink whose recipe is removed after the order cannot be paid (409 OUT_OF_STOCK)', async () => {
+      // The order is created while the drink still has a recipe; the payment
+      // re-checks, because creating an order reserves nothing.
+      const coffee = await seedIngredient(1000);
+      const drink = await seedDrink([{ ingredientId: coffee.id, amount: 20 }]);
       const created = await http()
         .post('/api/v1/orders')
         .set('Authorization', `Bearer ${customerToken}`)
         .send({ items: [{ productId: drink.id, size: 'S', qty: 1, toppingIds: [] }] });
+      expect(created.status).toBe(201);
+      await prisma.recipeItem.deleteMany({ where: { productId: drink.id } });
 
       const res = await pay(created.body.id);
 
@@ -302,14 +307,16 @@ describe('Admin stock and topping stock', () => {
       expect(await productStock(product.id)).toBe(8);
     });
 
-    it('not enough topping for the whole order: 409 OUT_OF_STOCK and nothing changes', async () => {
+    it('topping runs short between order and payment: 409 OUT_OF_STOCK and nothing changes', async () => {
       const product = await seedProduct(prisma, { stock: 10 });
-      const topping = await seedTopping(2);
-      // 2 + 1 = 3 portions needed across two lines, only 2 in stock.
+      const topping = await seedTopping(3);
+      // 2 + 1 = 3 portions needed across two lines: enough when the order is created.
       const order = await createOrder([
         { productId: product.id, qty: 2, toppingIds: [topping.id] },
         { productId: product.id, qty: 1, toppingIds: [topping.id] },
       ]);
+      // Another customer takes one portion before this order is paid.
+      await prisma.topping.update({ where: { id: topping.id }, data: { stock: 2 } });
       const pointsBefore = (await prisma.user.findUnique({ where: { id: customer.id } }))!.loyaltyPoints;
 
       const res = await pay(order.id);

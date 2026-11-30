@@ -1,11 +1,21 @@
 # Assignment 2 Task 5.3. Runs on a version tag or a manual dispatch.
 # It refuses to deploy if the Render secrets are missing. It does not invent a URL.
+#
+# First-time setup: Render creates an image-backed service only from an image
+# that already exists, and a later deploy may change only the tag. Run this
+# workflow once by hand with "push_only" ticked: it builds and pushes both
+# images to GHCR and stops before any Render step (docs/deployment.md §10).
 name: CD
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      push_only:
+        description: 'Only build and push the images to GHCR (first-time setup, no Render deploy)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,6 +32,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Require deploy secrets
+        if: ${{ !inputs.push_only }}
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           RENDER_API_SERVICE_ID: ${{ secrets.RENDER_API_SERVICE_ID }}
@@ -68,6 +79,7 @@ jobs:
             NEXT_PUBLIC_API_URL=${{ secrets.API_PUBLIC_ORIGIN }}/api/v1
 
       - name: Deploy API image
+        if: ${{ !inputs.push_only }}
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           SERVICE_ID: ${{ secrets.RENDER_API_SERVICE_ID }}
@@ -83,6 +95,7 @@ jobs:
           echo "Requested API deploy for commit ${{ github.sha }}"
 
       - name: Deploy web image
+        if: ${{ !inputs.push_only }}
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           SERVICE_ID: ${{ secrets.RENDER_WEB_SERVICE_ID }}
@@ -98,6 +111,7 @@ jobs:
           echo "Requested web deploy for commit ${{ github.sha }}"
 
       - name: Smoke test
+        if: ${{ !inputs.push_only }}
         env:
           API_PUBLIC_ORIGIN: ${{ secrets.API_PUBLIC_ORIGIN }}
         run: |

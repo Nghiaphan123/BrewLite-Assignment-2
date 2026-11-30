@@ -42,6 +42,7 @@ describe('OrdersService read endpoints', () => {
             toppings: [{ toppingId: 'topping-1', unitPrice: 5000, topping: { name: 'Trân châu đen' } }],
           },
         ],
+        payments: [],
       },
     ]);
 
@@ -71,10 +72,32 @@ describe('OrdersService read endpoints', () => {
               toppings: [{ id: 'topping-1', name: 'Trân châu đen', price: 5000 }],
             },
           ],
+          refund: null,
         },
       ],
       total: 1,
     });
+  });
+
+  it('a cancelled paid order shows the refund, not a payment', async () => {
+    const refundedAt = new Date('2026-12-01T03:00:00.000Z');
+    prisma.order.findUnique.mockResolvedValue({
+      id: 'order-1',
+      code: 'BL-2026-0003',
+      userId: USER_ID,
+      status: 'CANCELLED',
+      total: 70200,
+      createdAt: new Date('2026-12-01T02:59:00.000Z'),
+      items: [],
+      payments: [
+        { method: 'WALLET', amount: 70200, createdAt: new Date(), status: 'REFUNDED', refundedAt },
+      ],
+    });
+
+    const result = await service.findByCode(USER_ID, 'BL-2026-0003');
+
+    expect(result.payment).toBeNull();
+    expect(result.refund).toEqual({ method: 'WALLET', amount: 70200, refundedAt });
   });
 
   it('returns an empty history instead of 404', async () => {

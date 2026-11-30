@@ -338,7 +338,8 @@ model Promotion {
 }
 
 /// One point change for a paid order. The init migration already created this table.
-/// EARN points are >= 0. REVERSAL points are <= 0. One row per order and type.
+/// EARN points are >= 0 (payment). REVERSAL points are <= 0 (a PAID order cancelled).
+/// One row per order and type.
 model LoyaltyTransaction {
   id        String                 @id @default(uuid()) @db.Uuid
   userId    String                 @map("user_id") @db.Uuid

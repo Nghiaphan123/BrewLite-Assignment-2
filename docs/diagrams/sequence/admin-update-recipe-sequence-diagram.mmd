@@ -1,0 +1,26 @@
+---
+title: BrewLite – Admin sửa công thức món
+---
+sequenceDiagram
+    autonumber
+    actor QT as Quản trị viên
+    participant UI as Web (Next.js)
+    participant API as API (NestJS)
+    participant DB@{ "type" : "database", "alias" : "PostgreSQL" }
+    QT->>UI: Tab "Món & Công thức"
+    UI->>API: GET /admin/products + GET /admin/ingredients
+    API->>API: JwtAuthGuard + AdminGuard
+    API-->>UI: 200 món kèm công thức và số ly còn pha được
+    QT->>UI: Bấm "Sửa công thức", chọn nguyên liệu<br/>và lượng cho một ly size S, bấm Lưu
+    UI->>UI: Chặn trùng nguyên liệu, lượng #lt; 1,<br/>công thức rỗng
+    UI->>API: PUT /admin/products/:id/recipe<br/>{items: [{ingredientId, amount}]}
+    alt món không tồn tại
+        API-->>UI: 404 PRODUCT_NOT_FOUND
+    else nguyên liệu lặp lại / không tồn tại
+        API-->>UI: 400 DUPLICATE_RECIPE_INGREDIENT |<br/>INGREDIENT_NOT_FOUND
+    else hợp lệ
+        API->>DB: BEGIN#59; DELETE recipe_items của món#59;<br/>INSERT công thức mới#59; COMMIT
+        API-->>UI: 200 món + công thức + số ly còn pha được
+        UI-->>QT: Thông báo đã lưu
+    end
+    Note over QT,DB: Đơn đã thanh toán không bị ảnh hưởng: lượng đã trừ nằm ở order_ingredients

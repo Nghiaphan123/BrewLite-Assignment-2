@@ -1,0 +1,62 @@
+---
+title: Production on Render (Assignment 2, Task 3.2). Live since v1.0.0; Render builds both services since v1.2.0 (2026-11-30), Singapore
+---
+%% Deployment diagram as a Mermaid flowchart. Subgraph = node / cloud, box inside = artifact.
+%% Solid arrow = runtime call or push. Dashed arrow = build-time or check.
+flowchart LR
+    subgraph device["Customer device"]
+        browser["Browser / PWA"]
+    end
+
+    subgraph laptop["Developer machine «local»"]
+        compose["Docker Compose<br/>web :3000, api :3001, db"]
+        localdb[("Postgres volume<br/>port may be published")]
+    end
+
+    subgraph github["GitHub «CI»"]
+        repo["Repository"]
+        actions["Actions «in use»<br/>lint, test, build"]
+        ghcr["GHCR<br/>release images<br/>tag = commit SHA"]
+    end
+
+    subgraph render["☁ Render «production»"]
+        subgraph websvc["Web Service brewlite-web-build<br/>Docker, built by Render"]
+            web["Next.js container<br/>port 3000, HTTPS"]
+        end
+        subgraph apisvc["Web Service brewlite-api-build<br/>Docker, built by Render"]
+            api["NestJS container<br/>port 3001, HTTPS"]
+            pay["Payment mock<br/>in-process"]
+        end
+        subgraph dbsvc["Render PostgreSQL brewlite-db, private"]
+            db[("Persistent disk")]
+        end
+    end
+
+    browser -- HTTPS --> web
+    browser -- "HTTPS<br/>Authorization: Bearer JWT<br/>CORS" --> api
+    api -- "in process<br/>no third host" --> pay
+    api -- "internal TLS<br/>DATABASE_URL<br/>no public port" --> db
+    web -. "NEXT_PUBLIC_API_URL<br/>baked in at build time" .-> api
+
+    repo -- "push / tag" --> actions
+    actions -- "push<br/>brewlite-web:sha<br/>brewlite-api:sha" --> ghcr
+    websvc -- "clone and build<br/>at commit SHA" --> repo
+    apisvc -- "clone and build<br/>at commit SHA" --> repo
+    actions -- "deploy commitId «in use»" --> apisvc
+    actions -- "deploy commitId «in use»" --> websvc
+    actions -. "smoke GET /api/v1/health «in use»" .-> api
+
+    compose -- "private Compose network" --> localdb
+
+    noteDb["Production database is not published.<br/>Secrets stay in Render, not in git or CI logs.<br/>Rollback = Render rollback to the previous deploy."]:::note
+    noteLaptop["Local Compose is not the production diagram.<br/>It may publish Postgres to localhost."]:::note
+    noteApi["Health path is GET /api/v1/health.<br/>Live: brewlite-api-build.onrender.com"]:::note
+    db ~~~ noteDb
+    localdb ~~~ noteLaptop
+    pay ~~~ noteApi
+
+    classDef note fill:#FEF9C3,stroke:#CA8A04,color:#713F12
+    style render fill:#F5F5F4,stroke:#57534E
+    style websvc fill:#E8F1FB,stroke:#2F6CA8
+    style apisvc fill:#E7F0EC,stroke:#2E6B4F
+    style dbsvc fill:#FAF7F2,stroke:#6F4E37

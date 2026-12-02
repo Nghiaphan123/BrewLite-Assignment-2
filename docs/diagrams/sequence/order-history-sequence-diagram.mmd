@@ -1,0 +1,30 @@
+---
+title: BrewLite – Lịch sử và chi tiết đơn hàng
+---
+sequenceDiagram
+    autonumber
+    actor KH as Khách hàng
+    participant UI as Web (Next.js)
+    participant API as API (NestJS)
+    participant DB@{ "type" : "database", "alias" : "PostgreSQL" }
+    KH->>UI: Mở /orders
+    UI->>UI: Hiện skeleton danh sách
+    UI->>API: GET /orders/me (Bearer token)
+    API->>API: JwtAuthGuard → req.user.id
+    API->>DB: SELECT orders WHERE userId = ?<br/>ORDER BY createdAt DESC (kèm items, topping)
+    DB-->>API: danh sách đơn
+    API-->>UI: 200 {items, total}
+    alt chưa có đơn nào
+        UI-->>KH: Trạng thái trống + nút "Xem menu"
+    else có đơn
+        UI-->>KH: Danh sách: mã đơn, ngày, trạng thái, tổng tiền
+        KH->>UI: Bấm một đơn → /orders/#lt;id#gt;
+        UI->>API: GET /orders/me
+        API-->>UI: 200 {items}
+        UI->>UI: Tìm đơn theo id (hoặc mã BL-...)
+        alt không thấy đơn
+            UI-->>KH: "Không tìm thấy đơn hàng"
+        else thấy đơn
+            UI-->>KH: Chi tiết: món, size, topping, giảm giá,<br/>tổng tiền, trạng thái lấy từ server
+        end
+    end

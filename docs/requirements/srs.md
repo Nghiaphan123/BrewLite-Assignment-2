@@ -2,9 +2,9 @@
 
 **Status:** Assignment 2, Task 1.2  
 **Owner:** team  
-**Related:** [Context and scope](context-and-scope.md), [UC-01](use-case-uc01-place-and-pay.md), [system use-case diagram](../diagrams/use-case-system.puml), [API contract](../architecture/api-contract.md), [scenarios](scenarios.md)
+**Related:** [Context and scope](context-and-scope.md), [UC-01](use-case-uc01-place-and-pay.md), [system use-case diagram](../diagrams/usecase/use-case-system.mmd), [API contract](../architecture/api-contract.md), [scenarios](scenarios.md)
 
-This is the short SRS for Assignment 2. Each requirement has an id, a MoSCoW priority, and an acceptance check a test can fail. The system use-case diagram is `docs/diagrams/use-case-system.puml` (export: `use-case-system.svg`).
+This is the short SRS for Assignment 2. Each requirement has an id, a MoSCoW priority, and an acceptance check a test can fail. The system use-case diagram is `docs/diagrams/usecase/use-case-system.mmd` (export: `use-case-system.svg`).
 
 Priority words:
 
@@ -66,12 +66,12 @@ The repository includes a limited role-protected admin extension for topping sto
 
 The overview diagram required by Task 1.2 is:
 
-- source: [docs/diagrams/use-case-system.puml](../diagrams/use-case-system.puml)
-- export: [docs/diagrams/use-case-system.svg](../diagrams/use-case-system.svg)
+- source: [docs/diagrams/use-case-system.mmd](../diagrams/usecase/use-case-system.mmd)
+- export: [docs/diagrams/use-case-system.svg](../diagrams/usecase/use-case-system.svg)
 
 Actors on that diagram are the customer and the mock payment provider. Counter staff, the store manager, the lecturer, and the development team are stakeholders in [context and scope](context-and-scope.md). They are not drawn as actors, because they do not operate a use case in this MVP.
 
-UC-01 is specified in [use-case-uc01-place-and-pay.md](use-case-uc01-place-and-pay.md). Its diagram is `docs/diagrams/use-case-checkout.puml`.
+UC-01 is specified in [use-case-uc01-place-and-pay.md](use-case-uc01-place-and-pay.md). Its diagram is `docs/diagrams/usecase/use-case-checkout.mmd`.
 
 ## 4. Requirement index by assignment group
 

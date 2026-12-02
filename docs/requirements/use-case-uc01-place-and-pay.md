@@ -2,7 +2,7 @@
 
 **Status:** Assignment 2, Task 1.3  
 **Owner:** team  
-**Diagram:** [use-case-checkout.puml](../diagrams/use-case-checkout.puml), [use-case-checkout.svg](../diagrams/use-case-checkout.svg)  
+**Diagram:** [use-case-checkout.mmd](../diagrams/usecase/use-case-checkout.mmd), [use-case-checkout.svg](../diagrams/usecase/use-case-checkout.svg)  
 **Related:** [SRS](srs.md) FR-03, FR-04, FR-05, FR-06, FR-07, FR-09, FR-10, FR-11, FR-14; [scenarios](scenarios.md) S-MAIN-1, S-PAY-1, S-PAY-2, S-PAY-3, S-PAY-5, S-ORD-6; [ADR 0004](../architecture/adr/0004-payment-mock-and-order-lifecycle.md)
 
 This is the core use case. A reader should be able to say what the system does, what it does not do, and which tests would prove it.
@@ -175,7 +175,7 @@ Allowed payment methods in this use case are `WALLET` and `CARD` only.
 | NFR-02 | Steps 6, 8, 9 |
 | NFR-06 | Steps 4, 8, E4 |
 
-The sequence diagram for this use case is [sequence-checkout.puml](../diagrams/sequence-checkout.puml) (export: [sequence-checkout.svg](../diagrams/sequence-checkout.svg)). The end-to-end activity is [activity-order-flow.puml](../diagrams/activity-order-flow.puml).
+The sequence diagram for this use case is [sequence-checkout.mmd](../diagrams/sequence/sequence-checkout.mmd) (export: [sequence-checkout.svg](../diagrams/sequence/sequence-checkout.svg)). The end-to-end activity is [activity-order-flow.mmd](../diagrams/activity-order-flow.mmd).
 
 ## 10. Test ideas
 

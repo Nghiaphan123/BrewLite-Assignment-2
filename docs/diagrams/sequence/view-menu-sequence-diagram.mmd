@@ -1,0 +1,23 @@
+---
+title: BrewLite – Xem menu
+---
+sequenceDiagram
+    autonumber
+    actor KH as Khách hàng
+    participant UI as Web (Next.js)
+    participant API as API (NestJS)
+    participant DB@{ "type" : "database", "alias" : "PostgreSQL" }
+    KH->>UI: Mở trang Menu (/menu)
+    UI->>UI: Hiện skeleton đang tải
+    UI->>API: GET /products
+    API->>DB: SELECT products + recipe_items<br/>+ ingredients (unit, stock) ORDER BY name
+    DB-->>API: danh sách món kèm công thức
+    API->>API: stock = số ly size S còn pha được<br/>= min(tồn nguyên liệu / lượng mỗi ly)#59;<br/>đổi imageUrl thành URL tuyệt đối
+    API-->>UI: 200 {items, total}
+    alt lỗi mạng / lỗi máy chủ / sai định dạng
+        UI-->>KH: Thông báo lỗi + nút "Thử lại"
+    else items rỗng
+        UI-->>KH: Trạng thái trống: chưa có món
+    else có dữ liệu
+        UI-->>KH: Lưới ProductCard (ảnh, tên, giá,<br/>nhãn "Hết hàng" khi stock = 0)
+    end

@@ -348,11 +348,13 @@ Quản lý đơn hàng admin, hoàn tiền, thông báo.
 
 ## 14. Phụ thuộc giữa các nhiệm vụ
 
-```text
-Task 1 ──► Task 2 ──► Task 3 ──► Task 5 ──► Task 6 ──► Task 8 ──► Task 9
-                └──► Task 4 ──► Task 5         ▲
-Task 7 ─────────────────────────────────────────┘   (auth guards POST /orders)
-Task 6, 8 ──► Task 10 (state machine, idempotency, stock)
+```mermaid
+flowchart LR
+    T1[Task 1] --> T2[Task 2] --> T3[Task 3] --> T5[Task 5] --> T6[Task 6] --> T8[Task 8] --> T9[Task 9]
+    T2 --> T4[Task 4] --> T5
+    T7[Task 7] -- "auth guards POST /orders" --> T6
+    T6 --> T10["Task 10<br/>state machine, idempotency, stock"]
+    T8 --> T10
 ```
 
 - Task 4 và Task 2 độc lập và có thể chạy song song.

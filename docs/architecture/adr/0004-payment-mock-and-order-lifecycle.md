@@ -213,7 +213,7 @@ D1 (stock timing) is the load-bearing decision. If it changes, D4 and D5 must be
 - [Scenarios](../../requirements/scenarios.md) §7 (payment flows), §9 (state machine), §10 (concurrent stock), §13 (D1–D6 closed here).
 - [Product Backlog](../../requirements/product-backlog.md) Task 8 (mock payment), Task 10 (business rules, graded tests).
 - [API Contract](../api-contract.md) — the endpoint shapes for `POST /payments` and `GET /orders/:code`.
-- ERD: [erd-core-v1.mmd](../../diagrams/erd/erd-core-v1.mmd) — the schema that implements D1, D4, and D7's storage consequences.
+- ERD: [erd-core-v1.mmd](../../../archive/erd/erd-core-v1.mmd) — the schema that implements D1, D4, and D7's storage consequences.
 
 ---
 

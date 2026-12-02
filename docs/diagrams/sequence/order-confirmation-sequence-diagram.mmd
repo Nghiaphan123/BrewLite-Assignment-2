@@ -1,0 +1,28 @@
+---
+title: BrewLite – Màn hình xác nhận đơn
+---
+sequenceDiagram
+    autonumber
+    actor KH as Khách hàng
+    participant UI as Web (Next.js)
+    participant API as API (NestJS)
+    participant DB@{ "type" : "database", "alias" : "PostgreSQL" }
+    KH->>UI: Mở /orders/#lt;mã đơn#gt;/confirmation
+    alt chưa đăng nhập
+        UI-->>KH: Chuyển tới /login?redirect=#lt;trang này#gt;
+    else đã đăng nhập
+        opt đường dẫn là id, không phải mã BL-...
+            UI->>API: GET /orders/me
+            API-->>UI: danh sách đơn → tìm mã theo id
+        end
+        UI->>API: GET /orders/:code
+        API->>DB: Đọc order + items + topping + payment SUCCESS
+        DB-->>API: order
+        alt không có đơn hoặc không phải đơn của mình
+            API-->>UI: 404 ORDER_NOT_FOUND
+            UI-->>KH: "Không tìm thấy đơn hàng"
+        else tìm thấy
+            API-->>UI: 200 {code, status, subtotal, discountAmount,<br/>total, items, payment.loyaltyPointsEarned}
+            UI-->>KH: Mã đơn, trạng thái, giảm giá, tổng tiền,<br/>+N điểm thưởng#59; nút Về trang chủ / Xem lịch sử
+        end
+    end

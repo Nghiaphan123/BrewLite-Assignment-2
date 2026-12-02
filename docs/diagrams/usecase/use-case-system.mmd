@@ -1,0 +1,44 @@
+---
+title: BrewLite — system use cases (Assignment 2, Task 1.2)
+---
+%% Use case diagram as a Mermaid flowchart (Mermaid has no use case diagram type).
+%% Actors are people shapes outside the system box; use cases are rounded nodes inside it.
+%% Solid line = actor takes part. Dashed arrow = <<include>> or <<extend>>.
+%% Note: counter staff, shop manager, lecturer and dev team are stakeholders with no use case
+%% in the MVP. There is no real bank payment.
+flowchart LR
+    Customer["👤 Khách hàng<br/>(Customer)"]:::actor
+    Payment["👤 Đơn vị thanh toán<br/>(mock)"]:::actor
+
+    subgraph BrewLite["BrewLite"]
+        direction TB
+        Menu(["UC-MENU<br/>Xem menu"])
+        Detail(["UC-DETAIL<br/>Xem chi tiết<br/>và chọn tùy chọn"])
+        Cart(["UC-CART<br/>Quản lý giỏ hàng"])
+        Auth(["UC-AUTH<br/>Đăng ký / đăng nhập"])
+        PayOrder(["UC-01<br/>Đặt và thanh toán đơn"])
+        Track(["UC-TRACK<br/>Xác nhận, trạng thái<br/>và lịch sử"])
+        Cancel(["UC-CANCEL<br/>Hủy đơn và<br/>hoàn tiền"])
+    end
+
+    Customer --- Menu
+    Customer --- Detail
+    Customer --- Cart
+    Customer --- Auth
+    Customer --- PayOrder
+    Customer --- Track
+    Customer --- Cancel
+    Payment --- PayOrder
+
+    PayOrder -. "«include»" .-> Auth
+    PayOrder -. "«include»" .-> Cart
+    Detail -. "«extend»" .-> Menu
+    Track -. "«extend»" .-> PayOrder
+    Cancel -. "«extend»" .-> Track
+
+    Note["Nhân viên quầy, quản lý cửa hàng, giảng viên và<br/>nhóm phát triển là stakeholder, không có use case<br/>trong MVP. Không có thanh toán ngân hàng thật."]:::note
+    Payment ~~~ Note
+
+    classDef actor fill:#FFFFFF,stroke:#3B2A1E,color:#3B2A1E
+    classDef note fill:#FEF9C3,stroke:#CA8A04,color:#713F12
+    style BrewLite fill:#FAF7F2,stroke:#6F4E37,color:#3B2A1E

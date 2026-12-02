@@ -1,0 +1,185 @@
+---
+title: BrewLite domain classes (Assignment 2, Task 2.3)
+---
+%% Source of truth: apps/api/prisma/schema.prisma. Methods are not shown.
+%% Notes (Mermaid class notes):
+%%   Product: price is the size S price, whole VND. No stock of its own: cups left are
+%%            computed from the recipe and ingredient stock.
+%%   RecipeItem: amount is for one size S cup, in the ingredient unit.
+%%               M uses 125 %, L 150 % (grams, ml); pieces do not scale.
+%%   Ingredient: stock decreases only when an order becomes PAID, with a conditional
+%%               UPDATE (stock >= needed). A goods receipt adds to it; a count replaces it.
+%%   OrderIngredient: what a PAID order took. Cancelling the order gives back exactly these amounts.
+%%   Order: total = subtotal - discountAmount. code is the customer-facing id. PENDING does not reserve stock.
+%%   LoyaltyTransaction: one EARN row when an order becomes PAID and points > 0,
+%%                       one REVERSAL row (negative points) when a PAID order is cancelled.
+classDiagram
+    direction LR
+
+    class User {
+        id: UUID
+        name: String
+        email: String
+        passwordHash: String
+        loyaltyPoints: Int
+        createdAt: DateTime
+    }
+    class Product {
+        id: UUID
+        name: String
+        price: Int
+        imageUrl: String
+    }
+    class Ingredient {
+        id: UUID
+        name: String
+        unit: IngredientUnit
+        stock: Int
+        lowStockThreshold: Int
+        createdAt: DateTime
+    }
+    class RecipeItem {
+        amount: Int
+    }
+    class IngredientReceipt {
+        id: UUID
+        quantity: Int
+        cost: Int
+        note: String
+        createdAt: DateTime
+    }
+    class OrderIngredient {
+        quantity: Int
+    }
+    class Topping {
+        id: UUID
+        name: String
+        price: Int
+        stock: Int
+        active: Boolean
+    }
+    class Order {
+        id: UUID
+        code: String
+        status: OrderStatus
+        subtotal: Int
+        discountAmount: Int
+        total: Int
+        promoCode: String
+        createdAt: DateTime
+        updatedAt: DateTime
+    }
+    class OrderItem {
+        id: UUID
+        size: Size
+        qty: Int
+        unitPrice: Int
+        lineTotal: Int
+    }
+    class OrderItemTopping {
+        unitPrice: Int
+    }
+    class Payment {
+        id: UUID
+        idempotencyKey: String
+        requestHash: String
+        amount: Int
+        method: PaymentMethod
+        status: PaymentStatus
+        createdAt: DateTime
+        refundedAt: DateTime
+    }
+    class Promotion {
+        id: UUID
+        code: String
+        type: PromotionType
+        value: Int
+        minOrderTotal: Int
+        validFrom: DateTime
+        validTo: DateTime
+        active: Boolean
+        usageLimit: Int
+        usedCount: Int
+    }
+    class LoyaltyTransaction {
+        id: UUID
+        type: LoyaltyTransactionType
+        points: Int
+        createdAt: DateTime
+    }
+
+    class OrderStatus {
+        <<enumeration>>
+        PENDING
+        PAID
+        PAYMENT_FAILED
+        PREPARING
+        READY
+        COMPLETED
+        CANCELLED
+    }
+    class Size {
+        <<enumeration>>
+        S
+        M
+        L
+    }
+    class PaymentMethod {
+        <<enumeration>>
+        WALLET
+        CARD
+    }
+    class PaymentStatus {
+        <<enumeration>>
+        SUCCESS
+        FAILED
+        REFUNDED
+    }
+    class PromotionType {
+        <<enumeration>>
+        PERCENT
+        FIXED
+    }
+    class LoyaltyTransactionType {
+        <<enumeration>>
+        EARN
+        REVERSAL
+    }
+    class IngredientUnit {
+        <<enumeration>>
+        GRAM
+        MILLILITER
+        PIECE
+    }
+
+    User "1" --> "0..*" Order : places
+    User "1" --> "0..*" Payment : pays
+    User "1" --> "0..*" LoyaltyTransaction : earns
+    Order "1" *-- "1..*" OrderItem : contains
+    Order "1" --> "0..*" Payment : attempts
+    Order "0..*" --> "0..1" Promotion : uses
+    Order "1" --> "0..*" LoyaltyTransaction : records
+    Product "1" --> "0..*" OrderItem : ordered as
+    OrderItem "1" *-- "0..*" OrderItemTopping : snapshots
+    Topping "1" --> "0..*" OrderItemTopping : priced on
+    Product "1" *-- "0..*" RecipeItem : made from
+    Ingredient "1" --> "0..*" RecipeItem : used in
+    Ingredient "1" --> "0..*" IngredientReceipt : restocked by
+    User "0..1" --> "0..*" IngredientReceipt : records
+    Order "1" *-- "0..*" OrderIngredient : consumed
+    Ingredient "1" --> "0..*" OrderIngredient : taken as
+
+    Order .. OrderStatus
+    Ingredient .. IngredientUnit
+    OrderItem .. Size
+    Payment .. PaymentMethod
+    Payment .. PaymentStatus
+    Promotion .. PromotionType
+    LoyaltyTransaction .. LoyaltyTransactionType
+
+    note for Product "price is the size S price, whole VND.<br/>No stock of its own: cups left come from<br/>the recipe and ingredient stock."
+    note for RecipeItem "amount is for one size S cup.<br/>M uses 125 %, L 150 % (grams, ml).<br/>Pieces do not scale."
+    note for Ingredient "stock decreases only when an order becomes PAID<br/>(UPDATE ... WHERE stock >= needed).<br/>A receipt adds to it, a count replaces it."
+    note for OrderIngredient "What a PAID order took.<br/>Cancelling gives back exactly these amounts."
+    note for Order "total = subtotal - discountAmount.<br/>code is the customer-facing id.<br/>PENDING does not reserve stock."
+    note for LoyaltyTransaction "EARN when an order becomes PAID (points > 0).<br/>REVERSAL (negative) when a PAID order is cancelled."

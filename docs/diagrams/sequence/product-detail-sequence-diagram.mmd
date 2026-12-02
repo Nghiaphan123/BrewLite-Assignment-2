@@ -1,0 +1,26 @@
+---
+title: BrewLite – Xem chi tiết món và thêm vào giỏ
+---
+sequenceDiagram
+    autonumber
+    actor KH as Khách hàng
+    participant UI as Web (Next.js)
+    participant ST as Zustand store<br/>(localStorage)
+    participant API as API (NestJS)
+    participant DB@{ "type" : "database", "alias" : "PostgreSQL" }
+    KH->>UI: Chọn một món trên menu
+    UI->>API: GET /products/:id
+    alt id không phải UUID hoặc không có món
+        API-->>UI: 404 PRODUCT_NOT_FOUND
+        UI-->>KH: "Không tìm thấy món" + nút về Menu
+    else tìm thấy
+        API->>DB: Đọc món + các topping đang bán
+        DB-->>API: product, toppings (giá, tồn kho)
+        API-->>UI: 200 {product, sizes: S/M/L, toppings}
+        UI-->>KH: Ảnh món, chọn size, topping, số lượng
+        KH->>UI: Chọn size M, thêm topping, số lượng 2
+        UI->>UI: Tính giá: giá S + phụ thu size (M +5.000,<br/>L +10.000) + topping#59; khoá topping hết hàng,<br/>giới hạn số ly theo tồn kho
+        KH->>UI: Bấm "Thêm vào giỏ – #lt;tổng tiền#gt;"
+        UI->>ST: addItem(product, size, toppings, qty)<br/>(trùng món + size + topping thì cộng dồn)
+        UI-->>KH: Toast "Đã thêm ... vào giỏ", sang /cart
+    end

@@ -28,6 +28,8 @@ Mỗi sơ đồ có hai file cùng tên: `.puml` là nguồn (PlantUML), `.svg` 
 
 Sơ đồ UC-01 tổng hợp (đặt hàng + thanh toán) của Assignment 2 vẫn là [../sequence-checkout.puml](../sequence-checkout.puml).
 
+Các bản Mermaid kèm mã nguồn liên quan cho ba luồng tạo đơn, lịch sử đơn và xác nhận đơn: [order-sequence-diagrams.md](order-sequence-diagrams.md).
+
 ## Sửa và xuất lại
 
 Cả `.puml` và `.svg` được sinh từ cùng một mô tả trong [src/diagrams.py](src/diagrams.py), nên hai file luôn khớp nhau.

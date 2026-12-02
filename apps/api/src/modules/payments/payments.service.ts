@@ -45,12 +45,18 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../common/prisma.service.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import { assertTransition } from '../orders/order-state-machine.js';
 import { hashPaymentRequest } from './payment-hash.js';
 import { LoyaltyTransactionType, PaymentMethod, PaymentStatus } from '../../generated/prisma/enums.js';
 import { loyaltyPointsFor } from './loyalty.js';
 import { toppingUsage } from '../orders/topping-usage.js';
 import { ingredientUsage, type RecipeLine } from '../inventory/recipe.js';
+
+type PaymentTransaction = Prisma.TransactionClient;
+type PaymentOrder = Prisma.OrderGetPayload<{
+  include: { items: { include: { toppings: true } } };
+}>;
 
 /**
  * What a replayed request answers: the outcome of that attempt. A payment that
@@ -196,110 +202,7 @@ export class PaymentsService {
         assertTransition(currentStatus, nextOrderStatus);
 
         if (isMockSuccess) {
-          // Ingredients: every cup takes its recipe out of ingredient stock
-          // (inventory/recipe.ts; sizes M and L use more). A drink without a
-          // recipe cannot be made. The stock check and the decrement are one
-          // conditional UPDATE (stock >= needed), so two payments that race for
-          // the last grams cannot both succeed: Postgres locks the row, and the
-          // second UPDATE re-reads the stock and matches nothing (Task 10c).
-          // ingredientUsage sorts by id, so concurrent payments lock rows in
-          // the same order and cannot deadlock.
-          const recipes = await tx.recipeItem.findMany({
-            where: { productId: { in: [...new Set(order.items.map((item) => item.productId))] } },
-            select: { productId: true, ingredientId: true, amount: true, ingredient: { select: { unit: true } } },
-          });
-          const recipeByProduct = new Map<string, RecipeLine[]>();
-          for (const row of recipes) {
-            const lines = recipeByProduct.get(row.productId) ?? [];
-            lines.push({ ingredientId: row.ingredientId, amount: row.amount, unit: row.ingredient.unit });
-            recipeByProduct.set(row.productId, lines);
-          }
-
-          for (const item of order.items) {
-            if (!recipeByProduct.has(item.productId)) {
-              const product = await tx.product.findUnique({ where: { id: item.productId } });
-              throw new ConflictException({
-                statusCode: 409,
-                error: 'Conflict',
-                message: `Product ${product?.name ?? item.productId} has no recipe and cannot be made`,
-                code: 'OUT_OF_STOCK',
-              });
-            }
-          }
-
-          const ingredientsNeeded = ingredientUsage(
-            order.items.map((item) => ({
-              size: item.size,
-              qty: item.qty,
-              recipe: recipeByProduct.get(item.productId)!,
-            })),
-          );
-          for (const [ingredientId, needed] of ingredientsNeeded) {
-            const taken = await tx.ingredient.updateMany({
-              where: { id: ingredientId, stock: { gte: needed } },
-              data: { stock: { decrement: needed } },
-            });
-            if (taken.count === 0) {
-              const ingredient = await tx.ingredient.findUnique({ where: { id: ingredientId } });
-              throw new ConflictException({
-                statusCode: 409,
-                error: 'Conflict',
-                message: `Not enough ${ingredient?.name ?? ingredientId} in stock for this order`,
-                code: 'OUT_OF_STOCK',
-              });
-            }
-          }
-          // What this payment took, so cancelling the order gives back exactly
-          // these amounts even if a recipe changes later.
-          await tx.orderIngredient.createMany({
-            data: [...ingredientsNeeded].map(([ingredientId, quantity]) => ({
-              orderId,
-              ingredientId,
-              quantity,
-            })),
-          });
-
-          // Toppings: one portion per cup, same conditional UPDATE. Sorted by
-          // id for the same lock-order reason as the ingredients.
-          const usage = [
-            ...toppingUsage(
-              order.items.map((item) => ({
-                qty: item.qty,
-                toppingIds: item.toppings.map((t) => t.toppingId),
-              })),
-            ),
-          ].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-          for (const [toppingId, needed] of usage) {
-            const taken = await tx.topping.updateMany({
-              where: { id: toppingId, stock: { gte: needed } },
-              data: { stock: { decrement: needed } },
-            });
-            if (taken.count === 0) {
-              const topping = await tx.topping.findUnique({ where: { id: toppingId } });
-              throw new ConflictException({
-                statusCode: 409,
-                error: 'Conflict',
-                message: `Topping ${topping?.name ?? toppingId} is out of stock`,
-                code: 'OUT_OF_STOCK',
-              });
-            }
-          }
-
-          const pointsEarned = loyaltyPointsFor(order.total);
-          if (pointsEarned > 0) {
-            await tx.user.update({
-              where: { id: userId },
-              data: { loyaltyPoints: { increment: pointsEarned } },
-            });
-            await tx.loyaltyTransaction.create({
-              data: {
-                userId,
-                orderId,
-                type: LoyaltyTransactionType.EARN,
-                points: pointsEarned,
-              },
-            });
-          }
+          await this.applySuccessfulPayment(tx, order, userId);
         }
 
         await tx.order.update({
@@ -372,5 +275,143 @@ export class PaymentsService {
       }
       throw err;
     }
+  }
+
+  private async applySuccessfulPayment(
+    tx: PaymentTransaction,
+    order: PaymentOrder,
+    userId: string,
+  ) {
+    const ingredientsNeeded = await this.calculateIngredientUsage(tx, order);
+    await this.deductIngredientStock(tx, order.id, ingredientsNeeded);
+    await this.deductToppingStock(tx, order);
+    await this.awardLoyaltyPoints(tx, userId, order.id, order.total);
+  }
+
+  private async calculateIngredientUsage(
+    tx: PaymentTransaction,
+    order: PaymentOrder,
+): Promise<Map<string, number>> {
+    const productIds = [...new Set(order.items.map((item) => item.productId))];
+    const recipes = await tx.recipeItem.findMany({
+      where: { productId: { in: productIds } },
+      select: {
+        productId: true,
+        ingredientId: true,
+        amount: true,
+        ingredient: { select: { unit: true } },
+      },
+    });
+
+    const recipeByProduct = new Map<string, RecipeLine[]>();
+    for (const row of recipes) {
+      const lines = recipeByProduct.get(row.productId) ?? [];
+      lines.push({ ingredientId: row.ingredientId, amount: row.amount, unit: row.ingredient.unit });
+      recipeByProduct.set(row.productId, lines);
+    }
+
+    for (const item of order.items) {
+      if (recipeByProduct.has(item.productId)) continue;
+
+      const product = await tx.product.findUnique({ where: { id: item.productId } });
+      throw new ConflictException({
+        statusCode: 409,
+        error: 'Conflict',
+        message: `Product ${product?.name ?? item.productId} has no recipe and cannot be made`,
+        code: 'OUT_OF_STOCK',
+      });
+    }
+
+    // ingredientUsage sorts by id so concurrent payments lock ingredient rows consistently.
+    return ingredientUsage(
+      order.items.map((item) => ({
+        size: item.size,
+        qty: item.qty,
+        recipe: recipeByProduct.get(item.productId)!,
+      })),
+    );
+  }
+
+  private async deductIngredientStock(
+    tx: PaymentTransaction,
+    orderId: string,
+    ingredientsNeeded: ReadonlyMap<string, number>,
+  ) {
+    for (const [ingredientId, needed] of ingredientsNeeded) {
+      // This conditional UPDATE decrements ingredient stock inside the payment transaction.
+      const taken = await tx.ingredient.updateMany({
+        where: { id: ingredientId, stock: { gte: needed } },
+        data: { stock: { decrement: needed } },
+      });
+      if (taken.count === 0) {
+        const ingredient = await tx.ingredient.findUnique({ where: { id: ingredientId } });
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'Conflict',
+          message: `Not enough ${ingredient?.name ?? ingredientId} in stock for this order`,
+          code: 'OUT_OF_STOCK',
+        });
+      }
+    }
+
+    // Record exact deductions so cancellation can restore stock if recipes change later.
+    await tx.orderIngredient.createMany({
+      data: [...ingredientsNeeded].map(([ingredientId, quantity]) => ({
+        orderId,
+        ingredientId,
+        quantity,
+      })),
+    });
+  }
+
+  private async deductToppingStock(tx: PaymentTransaction, order: PaymentOrder) {
+    const usage = [
+      ...toppingUsage(
+        order.items.map((item) => ({
+          qty: item.qty,
+          toppingIds: item.toppings.map((topping) => topping.toppingId),
+        })),
+      ),
+    ].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+    for (const [toppingId, needed] of usage) {
+      // This conditional UPDATE decrements topping stock inside the payment transaction.
+      const taken = await tx.topping.updateMany({
+        where: { id: toppingId, stock: { gte: needed } },
+        data: { stock: { decrement: needed } },
+      });
+      if (taken.count === 0) {
+        const topping = await tx.topping.findUnique({ where: { id: toppingId } });
+        throw new ConflictException({
+          statusCode: 409,
+          error: 'Conflict',
+          message: `Topping ${topping?.name ?? toppingId} is out of stock`,
+          code: 'OUT_OF_STOCK',
+        });
+      }
+    }
+  }
+
+  private async awardLoyaltyPoints(
+    tx: PaymentTransaction,
+    userId: string,
+    orderId: string,
+    orderTotal: number,
+  ) {
+    const pointsEarned = loyaltyPointsFor(orderTotal);
+    if (pointsEarned === 0) return;
+
+    await tx.user.update({
+      where: { id: userId },
+      data: { loyaltyPoints: { increment: pointsEarned } },
+    });
+    await tx.loyaltyTransaction.create({
+      data: {
+        userId,
+        orderId,
+        type: LoyaltyTransactionType.EARN,
+        points: pointsEarned,
+      },
+    });
   }
 }
